@@ -1,7 +1,8 @@
 from dataclasses import dataclass
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
+from core.models import InvoiceDocument
 
 @dataclass
 class ExcelIOContext:
@@ -22,7 +23,7 @@ class SheetConfigContext:
 @dataclass
 class RuntimeDataContext:
     """Holds the raw input data and runtime arguments."""
-    invoice_data: Dict[str, Any]
+    invoice_data: Union[Dict[str, Any], InvoiceDocument]
     cli_args: Any
 
 @dataclass

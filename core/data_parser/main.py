@@ -18,10 +18,19 @@ from . import config as cfg
 from .excel_handler import ExcelHandler
 from . import sheet_parser
 from . import data_processor # Includes all processing functions
-from .data_processor.single_table import FinalDAFResultType
-from core.models import InvoiceRow
+from core.models import InvoiceRow, InvoiceDocument
 from .validation import DataValidationError, validate_data
 from .util.exporter import export_invoice_data
+
+
+class ParseResult(tuple):
+    def __new__(cls, output_json_path: Path, input_stem: str, document: Optional[InvoiceDocument] = None):
+        return super().__new__(cls, (output_json_path, input_stem))
+
+    def __init__(self, output_json_path: Path, input_stem: str, document: Optional[InvoiceDocument] = None):
+        self.output_json_path = output_json_path
+        self.input_stem = input_stem
+        self.document = document
 
 # Use centralized logger - no basicConfig here
 # Logging is configured by core.logger_config.setup_logging() at app startup
@@ -51,7 +60,7 @@ def main(
     ignore_tare_warning: bool = False,
     ignore_cbm_warning: bool = False,
     parser_mode: str = "standard"
-) -> Tuple[Path, str]:
+) -> ParseResult:
     """
     Main entry point for the invoice automation process.
     Refactored to be callable as a library function.
@@ -97,26 +106,17 @@ def main(
         
         processed_tables: List[List[InvoiceRow]] = []
         all_tables_data: List[List[InvoiceRow]] = []
-
-        # Global definitions
-        global_standard_aggregation_results: Dict[Tuple[Any, Any, Optional[decimal.Decimal], Optional[str]], Dict[str, decimal.Decimal]] = {}
-        global_custom_aggregation_results: Dict[Tuple[Any, Any, Optional[str], None], Dict[str, decimal.Decimal]] = {}
-        global_item_merged_aggregation_results: Dict[Tuple[Any, Optional[str]], Dict[str, Any]] = {}
-        global_DAF_compounded_result: Optional[FinalDAFResultType] = None
         aggregation_mode_used = "standard"
 
         # Determine Aggregation Strategy
-        use_custom_aggregation_for_DAF = False
         try:
-            custom_prefixes = getattr(cfg, 'CUSTOM_AGGREGATION_WORKBOOK_PREFIXES', [])
-            if not isinstance(custom_prefixes, list): custom_prefixes = []
-            
-            for prefix in custom_prefixes:
-                 if input_filename.startswith(prefix):
-                    use_custom_aggregation_for_DAF = True
-                    aggregation_mode_used = "custom"
-                    logging.info(f"Using CUSTOM aggregation (Prefix: {prefix})")
-                    break
+            custom_prefixes = getattr(cfg, 'CUSTOM_AGGREGATION_WORKBOOK_PREFIXES', ())
+            if isinstance(custom_prefixes, (list, tuple, set)):
+                for prefix in custom_prefixes:
+                    if input_filename.startswith(prefix):
+                        aggregation_mode_used = "custom"
+                        logging.info(f"Using CUSTOM aggregation (Prefix: {prefix})")
+                        break
         except Exception as e:
             logging.error(f"Strategy determination error: {e}")
             monitor.log_warning(f"Aggregation strategy check failed: {e}")
@@ -230,84 +230,23 @@ def main(
 
 
 
-        # --- Calculate Add-on Data (Leather Summary) ---
-        logging.debug("--- Calculating Add-on Data ---")
-        
-        # Calculate grand total (merged across all tables)
-        merged_processed_data: List[InvoiceRow] = []
-        for table_data in processed_tables:
-            merged_processed_data.extend(table_data)
-
         # Resolve customer decimal rounding configuration
         customer_decimals = cfg.resolve_customer_decimals(input_filename)
 
-        # Calculate normal aggregate per PO with pallets (group by PO + price)
-        # We calculate this FIRST so we can use its accurate pallet count for the footer
-        normal_aggregate_per_po = data_processor.aggregate_per_po_with_pallets(
-            merged_processed_data,
-            decimals_map=customer_decimals
-        )
-        logging.debug(f"Normal Aggregate Per PO: {len(normal_aggregate_per_po)} unique PO+price combinations")
-
-        # --- Run Standard & Custom Aggregations ---
-        data_processor.aggregate_standard_by_po_item_price(
-            merged_processed_data,
-            global_standard_aggregation_results,
-            decimals_map=customer_decimals
-        )
-        data_processor.aggregate_custom_by_po_item(
-            merged_processed_data,
-            global_custom_aggregation_results,
-            decimals_map=customer_decimals
-        )
-
-        # --- DAF & Item-Merged Compounding (Mode: custom) ---
-        logging.debug(f"Performing DAF & Item-Merged Compounding (Mode: custom)")
-        formatted_custom_data = data_processor.format_aggregation_as_list(global_custom_aggregation_results)
-        global_DAF_compounded_result = data_processor.perform_DAF_compounding(
-            formatted_custom_data,
-            chunk_size=cfg.DAF_CHUNK_SIZE,
-            item_separator=cfg.DAF_INTRA_CHUNK_SEPARATOR,
-            line_separator=cfg.DAF_INTER_CHUNK_SEPARATOR,
-            decimals_map=customer_decimals,
-        )
-        monitor.log_process_item("DAF Compounding", status="success")
-
-        global_item_merged_aggregation_results = {}
-        data_processor.aggregate_by_item_merge_po(
-            formatted_custom_data,
-            global_item_merged_aggregation_results,
-            decimals_map=customer_decimals
-        )
-        monitor.log_process_item("Item Merged Compounding", status="success")
-
-        # --- Calculate Footer & Add-on Data ---
-        footer_results = data_processor.calculate_all_footers(
-            processed_tables=processed_tables,
-            merged_processed_data=merged_processed_data,
-            normal_aggregate_per_po=normal_aggregate_per_po,
-            decimals_map=customer_decimals
-        )
-
-
         # --- 8. Export Results to JSON ---
         input_stem = Path(input_filename).stem
-        output_json_path = export_invoice_data(
+        client_prefix = input_stem.split('_')[0] if '_' in input_stem else (input_stem.split('-')[0] if '-' in input_stem else "")
+        output_json_path, doc = export_invoice_data(
             output_dir=output_dir,
             input_filename=input_filename,
             input_stem=input_stem,
             actual_sheet_name=actual_sheet_name,
             aggregation_mode_used=aggregation_mode_used,
             processed_tables=processed_tables,
-            table_footer_data=footer_results["table_footer_data"],
-            grand_total_footer=footer_results["grand_total_footer"],
-            leather_summary=footer_results["leather_summary"],
-            global_standard_aggregation_results=global_standard_aggregation_results,
-            global_custom_aggregation_results=global_custom_aggregation_results,
-            global_item_merged_aggregation_results=global_item_merged_aggregation_results,
-            normal_aggregate_per_po=normal_aggregate_per_po,
-            global_DAF_compounded_result=global_DAF_compounded_result,
-            warnings=monitor.warnings
+            warnings=monitor.warnings,
+            customer_decimals=customer_decimals,
+            client_prefix=client_prefix,
+            return_document=True,
         )
 
         logging.debug(f"📁 Processed file: {input_filename}")
@@ -316,4 +255,4 @@ def main(
         loop_profiler.report(title=f"Sheet Parser Profiler — {input_filename}")
         loop_profiler.reset()
         
-        return output_json_path, input_stem
+        return ParseResult(output_json_path, input_stem, doc)

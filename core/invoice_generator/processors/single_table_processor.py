@@ -65,7 +65,8 @@ class SingleTableProcessor(SheetProcessor):
         current_row = self._build_page_summary(
             grid=layout_builder.grid,
             sheet_layout=layout_builder.sheet_layout,
-            footer_data=layout_builder.footer_data
+            footer_data=layout_builder.footer_data,
+            current_row=current_row
         )
 
         # 3. Restore Template Footer

@@ -4,11 +4,13 @@ import argparse
 import sys
 import io
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Union
 import openpyxl
 
+from core.models import InvoiceDocument
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
 from core.invoice_generator.builders.deep_sheet_builder import DeepSheetBuilder
 from core.invoice_generator.processors.single_table_processor import SingleTableProcessor
@@ -119,7 +121,7 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
 
 class GeneratorContext:
     """Holds state for the invoice generation pipeline."""
-    def __init__(self, input_path: Path, output_path: Path, invoice_data: Dict,
+    def __init__(self, input_path: Path, output_path: Path, invoice_data: Union[Dict[str, Any], InvoiceDocument],
                  options: Optional[GenerationOptions] = None):
         self.input_path = input_path
         self.output_path = output_path
@@ -157,9 +159,23 @@ def _initialize_context(
     template_dir: Path, config_dir: Path,
     req: InvoiceGenerationRequest
 ) -> GeneratorContext:
-    invoice_data = req.overrides.input_data_dict or {}
-    if not invoice_data:
-        logger.warning("No input data dictionary provided.")
+    raw_data = req.overrides.input_data_dict
+    if raw_data is None and input_path and input_path.exists():
+        try:
+            with open(input_path, 'r', encoding='utf-8') as f:
+                raw_data = json.load(f)
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid JSON in input_path '{input_path}': {e}")
+            raise
+        except Exception as e:
+            logger.warning(f"Could not load input_path JSON: {e}")
+
+    if isinstance(raw_data, InvoiceDocument):
+        invoice_data = raw_data
+    elif isinstance(raw_data, (dict, Mapping)):
+        invoice_data = InvoiceDocument.from_payload(raw_data)
+    else:
+        invoice_data = InvoiceDocument.from_payload({})
 
     ctx = GeneratorContext(input_path, output_path, invoice_data, req.options)
     ctx.template_dir = template_dir

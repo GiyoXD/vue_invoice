@@ -2,13 +2,15 @@
 import sys
 import os
 from pathlib import Path
-from typing import Dict, Optional, Tuple, Any
+from typing import Dict, Optional, Tuple, Any, Union
 
 # Import the logic directly!
 from core.invoice_generator.generate_invoice import run_invoice_generation
 from core.invoice_generator.models.request import InvoiceGenerationRequest, InvoicePathConfig, ExplicitOverrides
 from core.data_parser.main import main as run_data_parser
+from core.data_parser import ParseResult
 from core.data_parser.data_processor import DataValidationError
+from core.models import InvoiceDocument
 from core.utils.snitch import snitch
 
 class Orchestrator:
@@ -21,15 +23,15 @@ class Orchestrator:
         self.project_root = Path(__file__).parent.parent
         
     @snitch
-    def process_excel_to_json(self, excel_path, output_dir: Path, input_filename_override: str = None, ignore_tare_warning: bool = False, ignore_cbm_warning: bool = False, parser_mode: str = "standard") -> Tuple[Path, str]:
+    def process_excel_to_json(self, excel_path, output_dir: Path, input_filename_override: str = None, ignore_tare_warning: bool = False, ignore_cbm_warning: bool = False, parser_mode: str = "standard") -> ParseResult:
         """
         Directly calls the Data Parser library function.
         No more subprocess overhead.
         """
         try:
             # Call the refactored main function from data_parser
-            # It returns (json_path, identifier) on success
-            json_path, identifier = run_data_parser(
+            # Returns ParseResult (unpacks as 2-tuple (json_path, identifier) and has .document)
+            return run_data_parser(
                 input_excel_override=excel_path if hasattr(excel_path, 'read') else str(excel_path),
                 input_filename_override=input_filename_override,
                 output_dir_override=str(output_dir),
@@ -37,7 +39,6 @@ class Orchestrator:
                 ignore_cbm_warning=ignore_cbm_warning,
                 parser_mode=parser_mode
             )
-            return json_path, identifier
 
         except DataValidationError:
             # User-facing validation errors pass through cleanly (no traceback wrapping)
@@ -53,7 +54,7 @@ class Orchestrator:
                         config_dir: Path, 
                         explicit_config_path: Path = None,
                         explicit_template_path: Path = None,
-                        input_data_dict: Dict = None,
+                        input_data_dict: Optional[Union[Dict[str, Any], InvoiceDocument]] = None,
                         options = None):
         """
         Directly calls the Invoice Generator library function.

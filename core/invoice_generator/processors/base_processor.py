@@ -5,6 +5,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 import argparse
 from typing import Dict, Any, Optional, List
 
+from core.models import InvoiceDocument
 from core.system_config import ConfigurationError
 from core.invoice_generator.models.context import ProcessorContext
 from core.invoice_generator.models.layout import SheetLayoutState, TableLayoutConfig
@@ -62,23 +63,20 @@ class SheetProcessor(ABC):
         
         # 1. Scan raw data
         if self.invoice_data:
-            # Check multi_table
-            multi_table = self.invoice_data.get('multi_table', [])
-            if isinstance(multi_table, list):
-                for table in multi_table:
-                    if isinstance(table, list):
-                        for row in table:
-                            d = str(row.get('col_desc', "")).strip()
-                            if d: self.all_global_descriptions.add(d)
-            
-            # Check single_table
-            single_table = self.invoice_data.get('single_table', {})
-            if isinstance(single_table, dict):
-                for agg_key, agg_data in single_table.items():
-                    if isinstance(agg_data, list):
-                        for row in agg_data:
-                            d = str(row.get('col_desc', "")).strip()
-                            if d: self.all_global_descriptions.add(d)
+            doc = self.invoice_data if isinstance(self.invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(self.invoice_data)
+            for row in doc.base_rows:
+                desc = str(row.col_desc or "").strip()
+                if desc:
+                    self.all_global_descriptions.add(desc)
+            if not self.all_global_descriptions:
+                single = doc.get('single_table', {})
+                if isinstance(single, dict):
+                    for agg_data in single.values():
+                        if isinstance(agg_data, list):
+                            for r in agg_data:
+                                d = str(getattr(r, "col_desc", None) or (r.get("col_desc") if hasattr(r, "get") else "") or "").strip()
+                                if d:
+                                    self.all_global_descriptions.add(d)
 
         # 2. Scan Fallbacks in Configuration (Truth if data is empty)
         if self.config_loader:

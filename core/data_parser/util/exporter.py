@@ -5,11 +5,11 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple, Union, Sequence
 
 from .serializer import Serializer
-from .. import data_processor
 from .. import config as cfg
+from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
 
 logger = logging.getLogger(__name__)
 
@@ -20,19 +20,14 @@ def export_invoice_data(
     input_stem: str,
     actual_sheet_name: str,
     aggregation_mode_used: str,
-    processed_tables: List[List[Dict[str, Any]]],
-    table_footer_data: List[Dict[str, Any]],
-    grand_total_footer: Dict[str, Any],
-    leather_summary: Dict[str, Any],
-    global_standard_aggregation_results: Dict,
-    global_custom_aggregation_results: Dict,
-    normal_aggregate_per_po: List[Dict[str, Any]],
-    global_DAF_compounded_result: Any,
+    processed_tables: Sequence[Sequence[Union[InvoiceRow, Dict[str, Any]]]],
     warnings: List[str],
-    global_item_merged_aggregation_results: Optional[Dict] = None
-) -> Path:
+    customer_decimals: Optional[Dict[str, int]] = None,
+    client_prefix: str = "",
+    return_document: bool = False,
+) -> Union[Path, Tuple[Path, InvoiceDocument]]:
     """
-    Constructs the final JSON payload from the processed invoice data,
+    Constructs the canonical InvoiceDocument model from the processed tables and metadata,
     serializes it using the custom Serializer utility, and atomically writes it to disk.
 
     Args:
@@ -41,47 +36,41 @@ def export_invoice_data(
         input_stem (str): The filename stem (no extension) of the input Excel file.
         actual_sheet_name (str): The title of the worksheet processed.
         aggregation_mode_used (str): The name of the aggregation mode used (standard/custom).
-        processed_tables (List[List[Dict[str, Any]]]): Processed table rows containing the distributed/normalized values.
-        table_footer_data (List[Dict[str, Any]]): Summed/footer values per table.
-        grand_total_footer (Dict[str, Any]): Overall grand totals for all columns.
-        leather_summary (Dict[str, Any]): Summary statistics (pallet count, weight) by leather type.
-        global_standard_aggregation_results (Dict): Aggregations using PO + Item + Price standard groupings.
-        global_custom_aggregation_results (Dict): Aggregations using PO + Item custom groupings.
-        normal_aggregate_per_po (List[Dict[str, Any]]): Aggregated manifest partitioned by PO & price with accurate pallet ranges.
-        global_DAF_compounded_result (Any): Compounded DAF manifest groupings.
+        processed_tables (Sequence[Sequence[Union[InvoiceRow, Dict[str, Any]]]]): Processed table rows.
         warnings (List[str]): Run-time processing warnings.
-        global_item_merged_aggregation_results (Optional[Dict]): Aggregations grouped by Item & Description with merged POs.
+        customer_decimals (Optional[Dict[str, int]]): Custom decimal precision configuration.
+        client_prefix (str): Prefix identifying the client.
+        return_document (bool): Whether to return the constructed InvoiceDocument alongside the file path.
 
     Returns:
-        Path: The absolute path to the successfully written and verified JSON output file.
+        Union[Path, Tuple[Path, InvoiceDocument]]: The output JSON path, or (output_json_path, doc).
     """
-    # 1. Construct final payload structure
-    final_json_structure = {
-        "metadata": {
-            "workbook_filename": input_filename,
-            "worksheet_name": actual_sheet_name,
-            "DAF_compounding_input_mode": aggregation_mode_used,
-            "DAF_chunk_size": cfg.DAF_CHUNK_SIZE,
-            "DAF_intra_separator": cfg.DAF_INTRA_CHUNK_SEPARATOR,
-            "DAF_inter_separator": cfg.DAF_INTER_CHUNK_SEPARATOR,
-            "timestamp": datetime.datetime.now().isoformat(),
-            "warnings": warnings
-        },
-        "price_adjustment": [],
-        "multi_table": processed_tables,
-        "footer_data": data_processor.format_footer_payload({
-            "table_footer_data": table_footer_data,
-            "grand_total_footer": grand_total_footer,
-            "leather_summary": leather_summary
-        }),
-        "single_table": {
-            "standard": data_processor.format_aggregation_as_list(global_standard_aggregation_results),
-            "custom": data_processor.format_aggregation_as_list(global_custom_aggregation_results),
-            "item_merged": data_processor.format_aggregation_as_list(global_item_merged_aggregation_results or {}),
-            "manifest_by_pallet_per_po": normal_aggregate_per_po,
-            "daf": global_DAF_compounded_result
-        }
-    }
+    # 1. Construct InvoiceMetadata and InvoiceDocument
+    metadata = InvoiceMetadata(
+        filename=input_filename,
+        client_prefix=client_prefix,
+        worksheet_name=actual_sheet_name,
+        DAF_compounding_input_mode=aggregation_mode_used,
+        DAF_chunk_size=cfg.DAF_CHUNK_SIZE,
+        DAF_intra_separator=cfg.DAF_INTRA_CHUNK_SEPARATOR,
+        DAF_inter_separator=cfg.DAF_INTER_CHUNK_SEPARATOR,
+        timestamp=datetime.datetime.now().isoformat(),
+        warnings=warnings,
+    )
+
+    parsed_tables: List[List[InvoiceRow]] = [
+        [r if isinstance(r, InvoiceRow) else InvoiceRow.from_raw_dict(r) for r in table]
+        for table in processed_tables
+    ]
+
+    doc = InvoiceDocument(
+        metadata=metadata,
+        tables=parsed_tables,
+        price_adjustment=[],
+        customer_decimals=customer_decimals or {},
+    )
+
+    final_json_structure = doc.to_dict()
 
     # 2. Serialize payload using Serializer helper
     try:
@@ -136,4 +125,6 @@ def export_invoice_data(
         logger.error(f"An unexpected error occurred while writing JSON file: {write_err}", exc_info=True)
         raise write_err
 
+    if return_document:
+        return output_json_path, doc
     return output_json_path

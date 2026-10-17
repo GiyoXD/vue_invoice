@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
+
+from core.models import InvoiceDocument
 
 @dataclass
 class GenerationOptions:
@@ -40,7 +42,7 @@ class ExplicitOverrides:
     """Manual overrides to skip resolution (direct data, manual templates)."""
     explicit_config_path: Optional[Path] = None
     explicit_template_path: Optional[Path] = None
-    input_data_dict: Optional[Dict[str, Any]] = None
+    input_data_dict: Optional[Union[Dict[str, Any], InvoiceDocument]] = None
 
 @dataclass
 class InvoiceGenerationRequest:

@@ -1,7 +1,8 @@
 import logging
 import openpyxl
 from datetime import datetime
-from typing import Dict, Any
+from typing import Dict, Any, Union
+from core.models import InvoiceDocument
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,7 @@ class DeepSheetBuilder:
     """
 
     @staticmethod
-    def build(workbook: openpyxl.Workbook, invoice_data: Dict[str, Any]):
+    def build(workbook: openpyxl.Workbook, invoice_data: Union[Dict[str, Any], InvoiceDocument]):
         """
         Injects a hidden 'DeepSheet' containing metadata.
         
@@ -44,22 +45,18 @@ class DeepSheetBuilder:
             ref_no = info.get('col_inv_ref', "") or info.get('inv_ref', "")
             inv_date = info.get('col_inv_date', "") or info.get('inv_date', "")
         
-        # source 2: processed_tables_multi['1'] (Standard parser output)
-        if not (inv_no and ref_no and inv_date):
-            tables = invoice_data.get('processed_tables_multi', {})
-            table_1 = tables.get('1', {})
-            
-            def get_first_val(key):
-                """Helper to get first non-empty value from a column list."""
-                vals = table_1.get(key, [])
-                if isinstance(vals, list):
-                    for v in vals:
-                        if v: return str(v)
-                return ""
-
-            if not inv_no: inv_no = get_first_val('col_inv_no')
-            if not inv_date: inv_date = get_first_val('col_inv_date')
-            if not ref_no: ref_no = get_first_val('col_inv_ref')
+        # source 2: InvoiceDocument base_rows
+        if not (inv_no and ref_no and inv_date) and invoice_data:
+            doc = invoice_data if isinstance(invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(invoice_data)
+            for row in doc.base_rows:
+                if not inv_no and row.col_inv_no:
+                    inv_no = str(row.col_inv_no)
+                if not ref_no and row.col_inv_ref:
+                    ref_no = str(row.col_inv_ref)
+                if not inv_date and row.col_inv_date:
+                    inv_date = str(row.col_inv_date)
+                if inv_no and ref_no and inv_date:
+                    break
 
         # --- NEW: Ensure inv_date is a native Date/Datetime object for Excel ---
         if inv_date and isinstance(inv_date, str):

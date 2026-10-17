@@ -414,7 +414,8 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(client, tmp_path,
     with open(test_adj_path, "r", encoding="utf-8") as f:
         persisted3 = json.load(f)
     assert float(persisted3["footer_data"]["grand_total"]["col_amount"]) == 100.0
-    assert persisted3["footer_data"]["grand_total"]["col_amount"] in ["100.0", "100.00"]
+    assert persisted3["footer_data"]["grand_total"]["col_amount"] in ["100.0", "100.00", 100.0]
+    assert persisted3.get("price_adjustment") == []
 
 
 def test_api_generate_with_structured_targets(client, tmp_path, monkeypatch):

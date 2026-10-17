@@ -1,4 +1,5 @@
-from typing import Any, Dict, List, Optional
+from collections.abc import Mapping
+from typing import Any, Dict, List, Optional, Union
 
 
 def normalize_source_to_rows(data_source: Any) -> List[Dict[str, Any]]:
@@ -10,21 +11,21 @@ def normalize_source_to_rows(data_source: Any) -> List[Dict[str, Any]]:
         return []
 
     if isinstance(data_source, list):
-        return [dict(item) for item in data_source if isinstance(item, dict)]
+        return [dict(item) for item in data_source if isinstance(item, (dict, Mapping))]
 
-    if isinstance(data_source, dict):
+    if isinstance(data_source, (dict, Mapping)):
         return [dict(data_source)]
 
     return []
 
 
 def extract_cell_value(
-    row: Dict[str, Any],
+    row: Union[Dict[str, Any], Mapping[str, Any]],
     rule_key: str,
     rule: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """Extract value from a single normalized row dict."""
-    if not isinstance(row, dict) or not rule_key:
+    if not isinstance(row, (dict, Mapping)) or not rule_key:
         return None
 
     mapped = rule.get("column") if isinstance(rule, dict) else None

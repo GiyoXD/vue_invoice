@@ -21,6 +21,7 @@ from copy import copy
 import openpyxl
 from openpyxl.utils import get_column_letter
 
+from core.models import InvoiceDocument
 from .print_area_config import configure_print_area
 from ...utils.file_lock import ensure_file_unlocked
 
@@ -305,16 +306,12 @@ def build_output_filename(ctx):
         inv_no = ctx.invoice_data['invoice_info'].get('col_inv_no', "") or \
                  ctx.invoice_data['invoice_info'].get('inv_no', "")
 
-    if not inv_no:
-        # Fallback: try processed_tables_multi
-        tables = ctx.invoice_data.get('processed_tables_multi', {})
-        table_1 = tables.get('1', {})
-        vals = table_1.get('col_inv_no', [])
-        if isinstance(vals, list):
-            for v in vals:
-                if v:
-                    inv_no = str(v)
-                    break
+    if not inv_no and ctx.invoice_data:
+        doc = ctx.invoice_data if isinstance(ctx.invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(ctx.invoice_data)
+        for row in doc.base_rows:
+            if row.col_inv_no:
+                inv_no = str(row.col_inv_no)
+                break
 
     # Get mode suffix (e.g. " DAF", " Custom", or "")
     mode_suffix = get_mode_suffix(ctx)

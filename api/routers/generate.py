@@ -10,18 +10,9 @@ from core.system_config import sys_config
 from core.orchestrator import Orchestrator
 from core.invoice_generator.resolvers import InvoiceAssetResolver
 from core.invoice_generator.utils.aggregation_modifier import apply_aggregation_adjustment
-from core.data_parser.config import resolve_customer_decimals
-from core.data_parser.data_processor import (
-    inject_net_weight_pricing, 
-    aggregate_standard_by_po_item_price, 
-    aggregate_custom_by_po_item,
-    aggregate_by_item_merge_po,
-    format_aggregation_as_list,
-    aggregate_per_po_with_pallets,
-    perform_DAF_compounding,
-    calculate_all_footers,
-    format_footer_payload
-)
+from core.data_parser.data_processor import inject_net_weight_pricing
+from core.models import InvoiceDocument
+from core.data_parser.util.serializer import Serializer
 
 router = APIRouter(prefix="/api", tags=["generate"])
 logger = logging.getLogger(__name__)
@@ -43,7 +34,7 @@ class GenerateRequest(BaseModel):
     generate_kh: bool = False
     generate_vn: bool = False
     generate_item_merged: bool = False
-    targets: Optional[List[Union[TargetItem, Dict[str, Any]]]] = None
+    targets: Optional[List[TargetItem]] = None
     price_adjustment: Optional[List[List[Any]]] = None
     global_unit_price: Optional[float] = None  # For 'net' pricing mode (shipping lists)
     pricing_net_weight: bool = False
@@ -81,138 +72,46 @@ def generate_invoice(request: GenerateRequest):
         except Exception as e:
              return JSONResponse(status_code=500, content={"error": f"Failed to load JSON data: {str(e)}"})
 
+        # Wrap loaded JSON
+        doc = InvoiceDocument.from_payload(full_data)
+
         # Update with overrides
-        if "invoice_info" not in full_data:
-            full_data["invoice_info"] = {}
-        
-        full_data["invoice_info"]["col_inv_no"] = request.invoice_no
-        full_data["invoice_info"]["col_inv_date"] = request.invoice_date
-        full_data["invoice_info"]["col_inv_ref"] = request.invoice_ref
+        inv_info = doc.extra.setdefault("invoice_info", {})
+        inv_info["col_inv_no"] = request.invoice_no
+        inv_info["col_inv_date"] = request.invoice_date
+        inv_info["col_inv_ref"] = request.invoice_ref
 
         # Price adjustments
         price_adj = request.price_adjustment
-        if request.global_unit_price is None:
-            raw_multi = full_data.get("multi_table", [])
-            merged_data = []
-            for t in raw_multi:
-                if isinstance(t, list):
-                    merged_data.extend(t)
-
-            customer_decimals = resolve_customer_decimals(request.identifier)
-            std_map = {}
-            cust_map = {}
-            aggregate_standard_by_po_item_price(merged_data, std_map, decimals_map=customer_decimals)
-            aggregate_custom_by_po_item(merged_data, cust_map, decimals_map=customer_decimals)
-
-            single = full_data.get("single_table") or {}
-            single["standard"] = format_aggregation_as_list(std_map)
-            single["custom"] = format_aggregation_as_list(cust_map)
-            single["manifest_by_pallet_per_po"] = aggregate_per_po_with_pallets(merged_data, decimals_map=customer_decimals)
-            full_data["single_table"] = single
-
-            footer_res = calculate_all_footers(raw_multi, merged_data, single["manifest_by_pallet_per_po"], decimals_map=customer_decimals)
-            full_data["footer_data"] = format_footer_payload(footer_res)
-            full_data["price_adjustment"] = []
-
-            if price_adj:
-                full_data = apply_aggregation_adjustment(full_data, price_adj)
-
-            single = full_data.get("single_table") or {}
-            if "custom" in single and single["custom"]:
-                single["daf"] = perform_DAF_compounding(single["custom"], decimals_map=customer_decimals)
-                item_merged_map = {}
-                aggregate_by_item_merge_po(single["custom"], item_merged_map, decimals_map=customer_decimals)
-                single["item_merged"] = format_aggregation_as_list(item_merged_map)
-                full_data["single_table"] = single
 
         # Net Weight Pricing Mode: inject computed columns if global_unit_price is provided
-        if request.global_unit_price is not None:
-            
-            # Inject pricing flag into metadata for downstream template generation
-            if "metadata" not in full_data:
-                full_data["metadata"] = {}
-            full_data["metadata"]["pricing_net_weight"] = True
-            
-            # 1. Inject prices into base raw data (this sets col_qty_sf and calculates amounts)
-            raw_multi = full_data.get("multi_table", [])
-            full_data["multi_table"] = inject_net_weight_pricing(raw_multi, request.global_unit_price)
-            
-            
-            # Since pricing was added, we MUST recalculate all aggregations from scratch
-            # to ensure mathematical accuracy across Custom, Standard, and DAF modes.
-            merged_data = []
-            tables = full_data.get("multi_table", [])
-            for t in tables:
-                if isinstance(t, list): merged_data.extend(t)
-            
-            footer_data = full_data.get("footer_data")
-            if not footer_data or "grand_total" not in footer_data:
-                return JSONResponse(status_code=422, content={"error": "Missing footer_data or grand_total in parsed data. Cannot process pricing."})
-            
-            customer_decimals = resolve_customer_decimals(request.identifier)
+        if request.pricing_net_weight or request.global_unit_price is not None:
+            doc.metadata["pricing_net_weight"] = True
+            if request.global_unit_price is not None:
+                inject_net_weight_pricing(doc.tables, request.global_unit_price)
+                logger.info(f"Net weight pricing: Injected unit_price={request.global_unit_price}")
 
-            std_map = {}
-            cust_map = {}
-            aggregate_standard_by_po_item_price(merged_data, std_map, decimals_map=customer_decimals)
-            aggregate_custom_by_po_item(merged_data, cust_map, decimals_map=customer_decimals)
-            
-            single = full_data.get("single_table") or {}
-            single["standard"] = format_aggregation_as_list(std_map)
-            single["custom"] = format_aggregation_as_list(cust_map)
-            
-            # Cascade item_merged from custom
-            item_merged_map = {}
-            aggregate_by_item_merge_po(single["custom"], item_merged_map, decimals_map=customer_decimals)
-            single["item_merged"] = format_aggregation_as_list(item_merged_map)
-            
-            single["daf"] = perform_DAF_compounding(single["custom"], decimals_map=customer_decimals)
-            
-            single["manifest_by_pallet_per_po"] = aggregate_per_po_with_pallets(merged_data, decimals_map=customer_decimals)
-            full_data["single_table"] = single
+        # Invalidate caches and compute base aggregations
+        doc.invalidate_caches()
+        doc.price_adjustment = price_adj or []
+        full_data = doc.to_dict()
 
-            footer_res = calculate_all_footers(
-                full_data.get("multi_table", []),
-                merged_data,
-                single["manifest_by_pallet_per_po"],
-                decimals_map=customer_decimals
-            )
-            full_data["footer_data"] = format_footer_payload(footer_res)
-            full_data["price_adjustment"] = []
+        if price_adj:
+            full_data = apply_aggregation_adjustment(full_data, price_adj)
+            doc = InvoiceDocument.from_payload(full_data)
 
-            if price_adj:
-                full_data = apply_aggregation_adjustment(full_data, price_adj)
-                single = full_data.get("single_table") or {}
-                if "custom" in single and single["custom"]:
-                    single["daf"] = perform_DAF_compounding(single["custom"], decimals_map=customer_decimals)
-                    item_merged_map = {}
-                    aggregate_by_item_merge_po(single["custom"], item_merged_map, decimals_map=customer_decimals)
-                    single["item_merged"] = format_aggregation_as_list(item_merged_map)
-                    full_data["single_table"] = single
-            
-            logger.info(f"Net weight pricing: Recalculated all aggregations with unit_price={request.global_unit_price}")
-        
         # PERSIST changes to disk
         try:
-            import decimal
-            import datetime
             import os
-
-            def custom_serializer(obj):
-                if isinstance(obj, decimal.Decimal):
-                    return str(obj)
-                if isinstance(obj, (datetime.datetime, datetime.date)):
-                    return obj.isoformat()
-                if isinstance(obj, set):
-                    return list(obj)
-                raise TypeError(f"Type {type(obj)} not serializable")
 
             # Atomic write to prevent truncation
             temp_fd, temp_path = tempfile.mkstemp(
                 suffix='.json.tmp', dir=str(json_path_obj.parent)
             )
             try:
+                json_string = Serializer.serialize_to_json(full_data, indent=4)
                 with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
-                    json.dump(full_data, f, indent=4, default=custom_serializer)
+                    f.write(json_string)
                     f.flush()
                     os.fsync(f.fileno())
                 
@@ -248,12 +147,7 @@ def generate_invoice(request: GenerateRequest):
             }
 
             for t in request.targets:
-                if isinstance(t, TargetItem):
-                    loc, mode = t.loc, t.mode
-                elif isinstance(t, dict):
-                    loc, mode = t.get("loc"), t.get("mode")
-                else:
-                    continue
+                loc, mode = t.loc, t.mode
 
                 if not loc or not mode or mode not in modes_map:
                     continue
@@ -337,7 +231,7 @@ def generate_invoice(request: GenerateRequest):
                         config_dir=config_dir,
                         explicit_config_path=Path(variant["config_path"]) if variant.get("config_path") else None,
                         explicit_template_path=Path(variant["template_path"]) if variant.get("template_path") else None,
-                        input_data_dict=full_data,
+                        input_data_dict=doc,
                         options=gen_options
                     )
                     
