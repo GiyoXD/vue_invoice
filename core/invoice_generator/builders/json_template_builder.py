@@ -311,12 +311,16 @@ class JsonTemplateStateBuilder:
                     
                     if layout_state:
                         # Register in coordinator to track occupied and merged cells
-                        layout_state.merge_cells(
+                        merged = layout_state.merge_cells(
                             start_row=actual_row,
                             start_col_id_or_idx=cell.merge.min_col,
                             end_row=actual_row + cell.merge.row_span - 1,
                             end_col_id_or_idx=cell.merge.max_col
                         )
+                        if not merged:
+                            raise RuntimeError(
+                                f"[JsonTemplateStateBuilder] Merge blocked/failed for {merge_range_str} on '{ws.title}'."
+                            )
                     else:
                         # Fallback to direct merge without coordinator tracking
                         # Check if cells are already merged to prevent ValueError
@@ -332,12 +336,8 @@ class JsonTemplateStateBuilder:
                                 break
                                 
                         if overlap:
-                            logger.warning(f"[JsonTemplateStateBuilder] Skipped overlapping merge {merge_range_str} on '{ws.title}'.")
-                        else:
-                            try:
-                                ws.merge_cells(merge_range_str)
-                            except ValueError as e:
-                                logger.warning(f"[JsonTemplateStateBuilder] Merge failed {merge_range_str}: {e}")
+                            raise RuntimeError(f"[JsonTemplateStateBuilder] Overlapping merge conflict for {merge_range_str} on '{ws.title}'.")
+                        ws.merge_cells(merge_range_str)
 
     # --- Public API (thin wrappers) ---
     

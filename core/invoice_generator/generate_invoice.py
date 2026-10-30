@@ -11,6 +11,7 @@ from typing import Optional, Dict, Any, List, Union
 import openpyxl
 
 from core.models import InvoiceDocument
+from core.invoice_generator.mappers.models import InvoiceMode
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
 from core.invoice_generator.builders.deep_sheet_builder import DeepSheetBuilder
 from core.invoice_generator.processors.single_table_processor import SingleTableProcessor
@@ -121,7 +122,7 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
 
 class GeneratorContext:
     """Holds state for the invoice generation pipeline."""
-    def __init__(self, input_path: Path, output_path: Path, invoice_data: Union[Dict[str, Any], InvoiceDocument],
+    def __init__(self, input_path: Path, output_path: Path, invoice_data: InvoiceDocument,
                  options: Optional[GenerationOptions] = None):
         self.input_path = input_path
         self.output_path = output_path
@@ -140,6 +141,7 @@ class GeneratorContext:
         
         # Derived
         self.template_xlsx_bytes: Optional[bytes] = None
+        self.mode: Optional[InvoiceMode] = None
 
     # --- Convenience accessors for backward compatibility ---
     @property
@@ -173,11 +175,19 @@ def _initialize_context(
     if isinstance(raw_data, InvoiceDocument):
         invoice_data = raw_data
     elif isinstance(raw_data, (dict, Mapping)):
-        invoice_data = InvoiceDocument.from_payload(raw_data)
+        invoice_data = InvoiceDocument.model_validate(raw_data)
     else:
-        invoice_data = InvoiceDocument.from_payload({})
+        invoice_data = InvoiceDocument.model_validate({})
 
     ctx = GeneratorContext(input_path, output_path, invoice_data, req.options)
+    opts = req.options or GenerationOptions()
+    invoice_format = (
+        "daf" if opts.daf_mode else
+        ("custom" if opts.custom_mode else
+        ("item_merged" if opts.item_merged_mode else "standard"))
+    )
+    pricing_basis = "net_weight" if (invoice_data.metadata and invoice_data.metadata.pricing_net_weight) else "sqft"
+    ctx.mode = InvoiceMode(invoice_format=invoice_format, pricing_basis=pricing_basis)
     ctx.template_dir = template_dir
     ctx.config_dir = config_dir
     
@@ -313,26 +323,11 @@ def _prepare_workbooks(ctx: GeneratorContext):
         raise
 
 
-def _check_discount_in_invoice_data(invoice_data: Any) -> bool:
-    """Scans invoice_data structurally for any row dict where 'col_level' contains '折扣'."""
+def _check_discount_in_invoice_data(invoice_data: InvoiceDocument) -> bool:
+    """Scans invoice_data for any row where 'col_level' contains '折扣'."""
     if not invoice_data:
         return False
-    
-    stack = [invoice_data]
-    while stack:
-        curr = stack.pop()
-        if isinstance(curr, dict):
-            col_level_val = curr.get('col_level')
-            if col_level_val is not None and '折扣' in str(col_level_val):
-                return True
-            for v in curr.values():
-                if isinstance(v, (dict, list)):
-                    stack.append(v)
-        elif isinstance(curr, list):
-            for item in curr:
-                if isinstance(item, (dict, list)):
-                    stack.append(item)
-    return False
+    return any('折扣' in (row.col_level or '') for row in invoice_data.base_rows)
 
 
 def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
@@ -356,11 +351,11 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
             sheet_conf = ctx.config_loader.get_sheet_config(sheet_name)
             
             # Resolve active mode for config-driven source routing
-            mode = "standard"
-            if proc_args:
-                if getattr(proc_args, 'DAF', False): mode = "daf"
-                elif getattr(proc_args, 'custom', False): mode = "custom"
-                elif getattr(proc_args, 'item_merged', False): mode = "item_merged"
+            mode = ctx.mode.invoice_format
+
+
+
+
             ds_type = ctx.config_loader.get_data_source_type(sheet_name, mode=mode)
             
             if not ds_type:
@@ -380,7 +375,8 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
             )
             data_ctx = RuntimeDataContext(
                 invoice_data=ctx.invoice_data,
-                cli_args=proc_args
+                cli_args=proc_args,
+                mode=ctx.mode
             )
             proc_ctx = ProcessorContext(io=io_ctx, config=config_ctx, data=data_ctx)
 

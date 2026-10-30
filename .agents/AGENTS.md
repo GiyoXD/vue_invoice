@@ -3,6 +3,7 @@
 - State plan and request approval (yes/no) before taking action or making code changes. Keep explanations brief.
 - Communication style: caveman mode by default (full level). Extremely short, concise, direct. Zero pleasantries or filler words.
 - Do not create files on the fly without asking the user for the target file location first.
+- FORBIDDEN: Never create, edit, or touch anything in the `tests/` directory or create test files.
 
 ## Proportional Multi-Agent Execution
 

@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 def get_data_source_for_type(
     data_source_type: str, 
-    invoice_data: Optional[Union[Dict[str, Any], InvoiceDocument, Mapping]], 
+    invoice_data: Optional[InvoiceDocument], 
     sheet_name: str
 ) -> Any:
     """
@@ -20,16 +20,20 @@ def get_data_source_for_type(
     if not invoice_data:
         return {}
 
-    doc = invoice_data if isinstance(invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(invoice_data)
-
-    if data_source_type in ['processed_tables_multi', 'processed_tables', 'detail_packing_list']:
-        return doc.tables
-
-    if data_source_type in ['summary_packing_list', 'manifest_by_pallet_per_po']:
-        return doc.get_single_table("per_po")
-
-    try:
-        return doc.get_single_table(data_source_type)
-    except Exception:
-        logger.warning(f"Resolver: Data source '{data_source_type}' not found for sheet '{sheet_name}'.")
-        return {}
+    st = invoice_data.single_table
+    match data_source_type:
+        case 'processed_tables_multi' | 'processed_tables' | 'detail_packing_list':
+            return invoice_data.tables
+        case 'summary_packing_list' | 'manifest_by_pallet_per_po' | 'per_po':
+            return st.manifest_by_pallet_per_po
+        case 'daf' | 'aggregation_DAF' | 'aggregation_daf':
+            return st.daf
+        case 'standard':
+            return st.standard
+        case 'custom':
+            return st.custom
+        case 'item_merged':
+            return st.item_merged
+        case _:
+            logger.warning(f"Resolver: Data source '{data_source_type}' not found for sheet '{sheet_name}'.")
+            return {}

@@ -390,7 +390,8 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(client, tmp_path,
 
     with open(test_adj_path, "r", encoding="utf-8") as f:
         persisted1 = json.load(f)
-    assert persisted1["footer_data"]["grand_total"]["col_amount"] == "80.0"
+    assert float(persisted1["footer_data"]["grand_total"]["col_amount"]) == 80.0
+    assert persisted1.get("price_adjustment") == [["Discount", -20.0]]
 
     # 5. Call client.post("/api/generate") AGAIN with the same price_adjustment=[["Discount", -20.0]]
     res2 = client.post("/api/generate", json=payload)
@@ -398,7 +399,8 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(client, tmp_path,
 
     with open(test_adj_path, "r", encoding="utf-8") as f:
         persisted2 = json.load(f)
-    assert persisted2["footer_data"]["grand_total"]["col_amount"] == "80.0"
+    assert float(persisted2["footer_data"]["grand_total"]["col_amount"]) == 80.0
+    assert persisted2.get("price_adjustment") == [["Discount", -20.0]]
 
     # 6. Call client.post("/api/generate") with price_adjustment=None (clearing discount)
     payload_clear = {
@@ -501,5 +503,102 @@ def test_api_generate_with_structured_targets(client, tmp_path, monkeypatch):
     res = client.post("/api/generate", json=payload)
     assert res.status_code == 200
     assert len(generated_tasks) >= 1
+
+
+def test_adjustment_service_net_weight_pricing():
+    from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
+    from core.services import AdjustmentService
+
+    meta = InvoiceMetadata(filename="test.xlsx")
+    r1 = InvoiceRow(col_po="PO-1", col_item="ITM-1", col_net="10.5")
+    r2 = InvoiceRow(col_po="PO-1", col_item="ITM-2", col_net="0")
+    doc = InvoiceDocument(metadata=meta, tables=[[r1, r2]])
+
+    AdjustmentService.apply_net_weight_pricing(doc, global_unit_price=2.0)
+
+    assert doc.metadata.pricing_net_weight is True
+    import decimal
+    assert r1.col_unit_price == decimal.Decimal("2.0")
+    assert r1.col_amount == decimal.Decimal("21.00")
+    assert r1.col_qty_sf == decimal.Decimal("0.00")
+    assert r2.col_unit_price is None
+
+
+def test_adjustment_service_price_adjustments():
+    from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
+    from core.services import AdjustmentService
+
+    meta = InvoiceMetadata(filename="test.xlsx")
+    doc = InvoiceDocument(
+        metadata=meta,
+        tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_amount="100")]],
+        single_table={
+            "standard": [
+                {"col_po": "PO-1", "col_amount": "40.0", "col_qty_sf": "4.0", "col_unit_price": "10.0"},
+                {"col_po": "PO-1", "col_amount": "60.0", "col_qty_sf": "6.0", "col_unit_price": "10.0"},
+            ]
+        },
+        footer_data={
+            "grand_total": {"col_amount": "100.0"},
+            "table_totals": [{"col_amount": "100.0"}],
+        },
+    )
+
+    AdjustmentService.apply_price_adjustments(doc, [["Discount", -10.0]])
+
+    assert doc.price_adjustment == [["Discount", -10.0]]
+    assert float(doc.footer_data.grand_total.col_amount) == 90.0
+    assert float(doc.footer_data.table_totals[0].col_amount) == 90.0
+
+    st = doc.single_table.standard
+    assert float(st[0]["col_amount"]) == 36.0
+    assert float(st[1]["col_amount"]) == 54.0
+    assert float(st[0]["col_unit_price"]) == 9.0
+    assert float(st[1]["col_unit_price"]) == 9.0
+
+
+def test_adjustment_service_respects_customer_decimals():
+    import decimal
+    from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
+    from core.services import AdjustmentService
+
+    meta = InvoiceMetadata(filename="test.xlsx")
+    doc = InvoiceDocument(
+        metadata=meta,
+        tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_net="10.1234")]],
+        single_table={
+            "standard": [
+                {"col_po": "PO-1", "col_amount": "33.333", "col_qty_sf": "7.0", "col_unit_price": "4.761857"},
+                {"col_po": "PO-1", "col_amount": "66.667", "col_qty_sf": "14.0", "col_unit_price": "4.761928"},
+            ]
+        },
+        footer_data={
+            "grand_total": {"col_amount": "100.000"},
+            "table_totals": [{"col_amount": "100.000"}],
+        },
+        customer_decimals={"col_amount": 3, "col_unit_price": 6},
+    )
+
+    # 1. Net weight pricing with 3 decimals
+    AdjustmentService.apply_net_weight_pricing(doc, global_unit_price=2.5)
+    row = doc.tables[0][0]
+    # 10.1234 * 2.5 = 25.3085 -> round to 3 decimals = 25.309
+    assert row.col_amount == decimal.Decimal("25.309")
+
+    # 2. Price adjustments with 3 amount decimals and 6 unit price decimals
+    AdjustmentService.apply_price_adjustments(doc, [["Discount", -10.0]])
+    assert float(doc.footer_data.grand_total.col_amount) == 90.0
+    st = doc.single_table.standard
+    # Total distributed: -10.0 across 33.333 and 66.667
+    # Row 0: share = -3.333 -> new_amt = 30.0
+    # Row 1: share = -6.667 -> new_amt = 60.0
+    assert st[0]["col_amount"] == "30.0"
+    assert st[1]["col_amount"] == "60.0"
+    # Unit price = 30.0 / 7.0 = 4.285714 (6 decimals!)
+    assert st[0]["col_unit_price"] == "4.285714"
+    # Unit price = 60.0 / 14.0 = 4.285714 (6 decimals!)
+    assert st[1]["col_unit_price"] == "4.285714"
+
+
 
 

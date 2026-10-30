@@ -1,6 +1,7 @@
 # invoice_generator/builders/__init__.py
 from .workbook_builder import WorkbookBuilder
 from .layout_builder import LayoutBuilder
+from .image_injector import ImageInjector
 from .summary import SummaryBuilder
 from .table import (
     TableBuilder,
@@ -13,6 +14,7 @@ from .table import (
 __all__ = [
     'WorkbookBuilder',
     'LayoutBuilder',
+    'ImageInjector',
     'SummaryBuilder',
     'TableBuilder',
     'TableSectionBuilder',
@@ -20,4 +22,3 @@ __all__ = [
     'DataTableBuilderStyler',
     'TableFooterBuilder',
 ]
-

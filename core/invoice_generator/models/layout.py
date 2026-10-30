@@ -154,10 +154,13 @@ class SheetLayoutState:
         Merges cells in the worksheet and marks swallowed cells as occupied.
         Validates that the range does not conflict/overlap with any existing merges.
         """
+        if not self.ws:
+            raise RuntimeError("Cannot merge cells: worksheet is not bound on SheetLayoutState.")
+
         start_col = self.resolve_column(start_col_id_or_idx)
         end_col = self.resolve_column(end_col_id_or_idx)
-        if not start_col or not end_col or not self.ws:
-            return False
+        if not start_col or not end_col:
+            raise ValueError(f"Cannot resolve merge columns: start={start_col_id_or_idx}, end={end_col_id_or_idx}")
 
         # --- CONFLICT CHECK ---
         # If any cell in the proposed range (including the anchor) is already in a merge, block it
@@ -172,8 +175,8 @@ class SheetLayoutState:
         try:
             self.ws.merge_cells(merge_range)
         except ValueError as e:
-            logger.warning(f"Excel merge failed: {e}")
-            return False
+            logger.error(f"Excel merge failed for {merge_range}: {e}")
+            raise
 
         # Register coordinates in layout sets
         for r in range(start_row, end_row + 1):
@@ -264,28 +267,3 @@ class SheetLayoutState:
         max_col = max(1, max_col)
 
         return max_row, get_column_letter(max_col)
-
-@dataclass
-class TableData:
-    """Holds only the content to be rendered in the table grid."""
-    table_key: Optional[str]
-    columns: List[Dict[str, Any]]
-    data_rows: List[Dict[str, Any]]
-    local_totals: Dict[str, Any] = field(default_factory=dict)
-
-@dataclass
-class AddonSummaryRow:
-    """A generic key-value/summary row to append under the table (e.g., Grand Totals)."""
-    label: str
-    values: Dict[str, Any]
-    style_context: str = "grand_total"
-
-@dataclass
-class TableLayoutConfig:
-    """Explicit styling and layout commands for building a table layout block."""
-    is_first_table: bool = True
-    is_last_table: bool = True
-    skip_template_footer: bool = False
-    total_net_weight: Optional[float] = None
-    total_gross_weight: Optional[float] = None
-    addons: List[AddonSummaryRow] = field(default_factory=list)

@@ -3,6 +3,7 @@ from typing import Dict, Any, Optional, Union
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from core.models import InvoiceDocument
+from core.invoice_generator.mappers.models import InvoiceMode
 
 @dataclass
 class ExcelIOContext:
@@ -23,8 +24,9 @@ class SheetConfigContext:
 @dataclass
 class RuntimeDataContext:
     """Holds the raw input data and runtime arguments."""
-    invoice_data: Union[Dict[str, Any], InvoiceDocument]
+    invoice_data: InvoiceDocument
     cli_args: Any
+    mode: Optional[InvoiceMode] = None
 
 @dataclass
 class ProcessorContext:

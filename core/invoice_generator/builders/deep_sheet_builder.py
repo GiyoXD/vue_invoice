@@ -13,7 +13,7 @@ class DeepSheetBuilder:
     """
 
     @staticmethod
-    def build(workbook: openpyxl.Workbook, invoice_data: Union[Dict[str, Any], InvoiceDocument]):
+    def build(workbook: openpyxl.Workbook, invoice_data: InvoiceDocument):
         """
         Injects a hidden 'DeepSheet' containing metadata.
         
@@ -38,17 +38,15 @@ class DeepSheetBuilder:
         ref_no = ""
         inv_date = ""
         
-        # source 1: invoice_info (Created by some parsers or UI overrides)
-        if 'invoice_info' in invoice_data:
-            info = invoice_data['invoice_info']
-            inv_no = info.get('col_inv_no', "") or info.get('inv_no', "")
-            ref_no = info.get('col_inv_ref', "") or info.get('inv_ref', "")
-            inv_date = info.get('col_inv_date', "") or info.get('inv_date', "")
+        # source 1: invoice_info
+        if invoice_data.invoice_info:
+            inv_no = invoice_data.invoice_info.col_inv_no
+            ref_no = invoice_data.invoice_info.col_inv_ref
+            inv_date = invoice_data.invoice_info.col_inv_date
         
         # source 2: InvoiceDocument base_rows
-        if not (inv_no and ref_no and inv_date) and invoice_data:
-            doc = invoice_data if isinstance(invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(invoice_data)
-            for row in doc.base_rows:
+        if not (inv_no and ref_no and inv_date):
+            for row in invoice_data.base_rows:
                 if not inv_no and row.col_inv_no:
                     inv_no = str(row.col_inv_no)
                 if not ref_no and row.col_inv_ref:
@@ -75,25 +73,22 @@ class DeepSheetBuilder:
         net_val = ""
         gross_val = ""
         amount_val = ""
-        footer_data = invoice_data.get('footer_data') or {}
-        grand_total = footer_data.get('grand_total') or {}
-        if grand_total:
-            raw_net = grand_total.get('col_net', "")
-            raw_gross = grand_total.get('col_gross', "")
-            raw_amount = grand_total.get('col_amount') if grand_total.get('col_amount') is not None else grand_total.get('amount', "")
-
-            try:
-                if raw_net != "" and raw_net is not None: net_val = float(raw_net)
-            except (ValueError, TypeError):
-                net_val = ""
-            try:
-                if raw_gross != "" and raw_gross is not None: gross_val = float(raw_gross)
-            except (ValueError, TypeError):
-                gross_val = ""
-            try:
-                if raw_amount != "" and raw_amount is not None: amount_val = float(raw_amount)
-            except (ValueError, TypeError):
-                amount_val = ""
+        grand_total = invoice_data.footer_data.grand_total
+        try:
+            if grand_total.col_net is not None and grand_total.col_net != "":
+                net_val = float(grand_total.col_net)
+        except (ValueError, TypeError):
+            net_val = ""
+        try:
+            if grand_total.col_gross is not None and grand_total.col_gross != "":
+                gross_val = float(grand_total.col_gross)
+        except (ValueError, TypeError):
+            gross_val = ""
+        try:
+            if grand_total.col_amount is not None and grand_total.col_amount != "":
+                amount_val = float(grand_total.col_amount)
+        except (ValueError, TypeError):
+            amount_val = ""
 
         # --- Write row-based layout (Col A = label, Col B = value) ---
         rows = [

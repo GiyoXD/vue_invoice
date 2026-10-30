@@ -11,7 +11,7 @@ from core.data_parser.main import main as run_data_parser
 from core.data_parser import ParseResult
 from core.data_parser.data_processor import DataValidationError
 from core.models import InvoiceDocument
-from core.utils.snitch import snitch
+
 
 class Orchestrator:
     """
@@ -22,7 +22,6 @@ class Orchestrator:
     def __init__(self):
         self.project_root = Path(__file__).parent.parent
         
-    @snitch
     def process_excel_to_json(self, excel_path, output_dir: Path, input_filename_override: str = None, ignore_tare_warning: bool = False, ignore_cbm_warning: bool = False, parser_mode: str = "standard") -> ParseResult:
         """
         Directly calls the Data Parser library function.
@@ -46,7 +45,6 @@ class Orchestrator:
         except Exception as e:
             raise RuntimeError("Data Parser Failed") from e
 
-    @snitch
     def generate_invoice(self, 
                         json_path: Path, 
                         output_path: Path, 

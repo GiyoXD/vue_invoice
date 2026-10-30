@@ -189,17 +189,12 @@ def test_layout_builder_daf_unit_price_format():
     resolved_data = ResolvedTableData()
 
     builder = LayoutBuilder(
-        workbook=wb,
         worksheet=ws,
-        template_worksheet=ws,
         sheet_styling=sheet_styling,
         sheet_layout=sheet_layout,
         resolved_data=resolved_data,
         sheet_name="Invoice",
-        all_sheet_configs={},
         args=args,
-        skip_template_header_restoration=True,
-        template_state_builder=MagicMock()
     )
 
     # Execute layout build

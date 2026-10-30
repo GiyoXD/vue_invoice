@@ -19,6 +19,8 @@ class Serializer:
             return float(obj)
         elif isinstance(obj, set):  # Convert set to list
             return list(obj)
+        elif hasattr(obj, "model_dump"):
+            return obj.model_dump(by_alias=True, exclude_none=True)
         elif hasattr(obj, "to_dict"):
             return obj.to_dict()
         raise TypeError(f"Object of type {obj.__class__.__name__} is not JSON serializable")
@@ -26,7 +28,9 @@ class Serializer:
     @classmethod
     def _stringify_keys_recursively(cls, data: Any) -> Any:
         """Recursively converts tuple keys in dicts to strings and handles non-serializable types."""
-        if hasattr(data, "to_dict"):
+        if hasattr(data, "model_dump"):
+            data = data.model_dump(by_alias=True, exclude_none=True)
+        elif hasattr(data, "to_dict"):
             data = data.to_dict()
         if isinstance(data, dict):
             # Convert all keys to string, including tuple keys

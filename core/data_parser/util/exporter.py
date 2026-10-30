@@ -9,7 +9,8 @@ from typing import Dict, List, Any, Optional, Tuple, Union, Sequence
 
 from .serializer import Serializer
 from .. import config as cfg
-from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
+from ..data_processor import build_single_table, calculate_all_footers
+from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow, SingleTable
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ def export_invoice_data(
     Returns:
         Union[Path, Tuple[Path, InvoiceDocument]]: The output JSON path, or (output_json_path, doc).
     """
-    # 1. Construct InvoiceMetadata and InvoiceDocument
+    # 1. Construct InvoiceMetadata and parse rows
     metadata = InvoiceMetadata(
         filename=input_filename,
         client_prefix=client_prefix,
@@ -63,16 +64,34 @@ def export_invoice_data(
         for table in processed_tables
     ]
 
+    base_rows = [r for table in parsed_tables for r in table]
+    decimals = customer_decimals or {}
+
+    # 2. Precompute single_table and footers explicitly
+    single_table = build_single_table(
+        data=base_rows,
+        decimals_map=decimals,
+        chunk_size=cfg.DAF_CHUNK_SIZE,
+        item_separator=cfg.DAF_INTRA_CHUNK_SEPARATOR,
+        line_separator=cfg.DAF_INTER_CHUNK_SEPARATOR,
+    )
+    footer_data = calculate_all_footers(
+        processed_tables=parsed_tables,
+        decimals_map=decimals,
+    )
+
     doc = InvoiceDocument(
         metadata=metadata,
         tables=parsed_tables,
+        single_table=SingleTable.model_validate(single_table),
+        footer_data=footer_data,
         price_adjustment=[],
-        customer_decimals=customer_decimals or {},
+        customer_decimals=decimals,
     )
 
-    final_json_structure = doc.to_dict()
+    final_json_structure = doc.model_dump(by_alias=True, exclude_none=True)
 
-    # 2. Serialize payload using Serializer helper
+    # 3. Serialize payload using Serializer helper
     try:
         json_output_string = Serializer.serialize_to_json(final_json_structure, indent=4)
     except TypeError as json_err:
@@ -84,12 +103,12 @@ def export_invoice_data(
 
     logger.debug(f"Generated JSON output structure successfully ({len(json_output_string)} chars).")
 
-    # 3. Determine target filename & path
+    # 4. Determine target filename & path
     json_output_filename = f"{input_stem}.json"
     output_json_path = output_dir / json_output_filename
     logger.debug(f"Determined output JSON path: {output_json_path}")
 
-    # 4. Atomic Write with post-write verification
+    # 5. Atomic Write with post-write verification
     try:
         output_json_path.parent.mkdir(parents=True, exist_ok=True)
         temp_fd, temp_path = tempfile.mkstemp(

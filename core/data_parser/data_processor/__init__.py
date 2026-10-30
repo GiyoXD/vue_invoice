@@ -18,7 +18,7 @@ from .single_table import (
     run_aggregation_pipeline,
     build_single_table,
 )
-from .footer import calculate_all_footers, format_footer_payload
+from .footer import calculate_all_footers
 
 __all__ = [
     "DataValidationError",
@@ -43,7 +43,4 @@ __all__ = [
     "run_aggregation_pipeline",
     "build_single_table",
     "calculate_all_footers",
-    "format_footer_payload",
 ]
-
-

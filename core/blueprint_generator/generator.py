@@ -20,7 +20,7 @@ import openpyxl
 
 from core.utils.clock import now as ict_now, timestamp as ict_timestamp
 from core.utils.pipeline_monitor import PipelineMonitor
-from core.utils.snitch import snitch
+
 from core.utils.loop_profiler import loop_profiler
 from core.system_config import sys_config
 

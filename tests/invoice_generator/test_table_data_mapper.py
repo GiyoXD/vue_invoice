@@ -151,7 +151,7 @@ def test_populate_static_content_empty_data_rows():
 def test_price_adjustment_flag_behavior():
     """Verify price adjustment modifies amounts and mapping works without _price_adjust."""
     from core.invoice_generator.mappers.transforms import prepare_data_rows
-    from core.invoice_generator.utils.aggregation_modifier import _apply_to_row_list
+    from core.services.adjustment_service import _apply_to_row_list
 
     rows = [{"col_amount": "100.0", "col_qty_sf": "10", "col_unit_price": "10.0"}]
     _apply_to_row_list(rows, 10.0)
@@ -305,3 +305,46 @@ def test_table_data_mapper_mode_properties():
     context = MappingContext.from_bundles(data_config, {"format": "custom"})
     mapper_from_context = TableDataMapper(TableBinding(data=context.data_source, mode=InvoiceMode(invoice_format=context.invoice_format, pricing_basis=context.pricing_basis)))
     assert mapper_from_context.mode.invoice_format == "custom"
+
+
+def test_invoice_mode_from_context_removed():
+    """Verify InvoiceMode.from_context has been eliminated completely."""
+    assert not hasattr(InvoiceMode, "from_context")
+
+
+def test_table_data_mapper_explicit_invoice_mode():
+    """Verify TableDataMapper and TableBinding respect explicitly passed InvoiceMode."""
+    mode = InvoiceMode(invoice_format="daf", pricing_basis="net_weight")
+    data_config = {"data_source": [{"col_po": "PO-100", "col_desc": "Leather"}]}
+    
+    mapper = TableDataMapper.create_from_bundles(data_config=data_config, mode=mode)
+    assert mapper.mode is mode
+    assert mapper.mode.invoice_format == "daf"
+    assert mapper.mode.pricing_net_weight is True
+    assert mapper.mode.pricing_basis == "net_weight"
+
+
+def test_table_data_mapper_with_typed_invoice_document():
+    """Verify TableDataMapper works with typed InvoiceDocument without dict-attribute crashes."""
+    from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
+    
+    meta = InvoiceMetadata(filename="sample.xlsx", pricing_net_weight=True)
+    doc = InvoiceDocument(metadata=meta, tables=[[InvoiceRow(col_po="PO-1", col_desc="Bag")]])
+    
+    mode = InvoiceMode(
+        invoice_format="standard",
+        pricing_basis="net_weight" if doc.metadata.pricing_net_weight else "sqft"
+    )
+    
+    data_config = {"data_source": [r.to_dict() for r in doc.base_rows]}
+    context_config = {"invoice_data": doc}
+    
+    mapper = TableDataMapper.create_from_bundles(
+        data_config=data_config,
+        context_config=context_config,
+        mode=mode
+    )
+    resolved = mapper.resolve()
+    assert resolved.num_data_rows == 1
+    assert mapper.mode.pricing_net_weight is True
+

@@ -23,7 +23,6 @@ class TableBuilderConfig:
     sheet_styling: SheetStylingModel
     sheet_layout: SheetLayoutModel
     resolved_data: ResolvedTableData
-    table_key: Optional[str] = None
 
 
 class TableBuilder:
@@ -116,7 +115,12 @@ class TableBuilder:
                     data_end_row=data_physical_start_row + len(self.config.resolved_data.data_rows) - 1,
                     total_pallets=int(pallet_count),
                     leather_summary=footer.leather_summary if footer else None,
-                    weight_summary=ws
+                    weight_summary=ws,
+                    **{
+                        k: v
+                        for k, v in (footer.model_extra or {} if footer else {}).items()
+                        if k not in ("footer_row_start_idx", "data_start_row", "data_end_row", "total_pallets", "leather_summary", "weight_summary")
+                    }
                 )
                 
                 # Calculate absolute boundaries for layout state recording
@@ -169,9 +173,17 @@ class TableBuilder:
             footer = self.config.resolved_data.footer if self.config.resolved_data else None
             raw_footer = footer.grand_total if footer else {}
             payload = resolve_flat_footer_payload(raw_footer, footer_data_model=self.footer_data)
-            leather_summary = getattr(footer, "leather_summary", None) or getattr(self.footer_data, "leather_summary", None)
-            if leather_summary:
-                payload["leather_summary"] = leather_summary
+            if footer:
+                for k, v in footer.model_dump().items():
+                    if k not in ('grand_total', 'pallet_summary_total') and v is not None:
+                        payload.setdefault(k, v)
+            if self.footer_data:
+                for k, v in self.footer_data.model_dump().items():
+                    if k not in ('footer_row_start_idx', 'data_start_row', 'data_end_row', 'total_pallets') and v is not None:
+                        if not payload.get(k):
+                            payload[k] = v
+
+
 
 
 

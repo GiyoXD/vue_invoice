@@ -47,12 +47,12 @@ MAX_LOG_DICT_LEN = 3000 # Max length for printing large dicts in logs (for DEBUG
 # Import PipelineMonitor
 
 from core.utils.pipeline_monitor import PipelineMonitor
-from core.utils.snitch import snitch
+
 from .util.io_helper import resolve_output_dir, prepare_input_source, validate_and_resolve_filepath
 
 # ... (Previous code)
 
-@snitch
+
 def main(
     input_excel_override: Union[str, Any] = None,
     input_filename_override: str = None,

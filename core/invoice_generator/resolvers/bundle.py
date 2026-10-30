@@ -1,5 +1,6 @@
 import logging
 from typing import Dict, Any, Optional
+from core.models import InvoiceDocument
 from .data_router import get_data_source_for_type
 from core.system_config import ConfigurationError
 
@@ -8,7 +9,7 @@ logger = logging.getLogger(__name__)
 class BundleResolver:
     """Resolves and extracts static configuration bundles (style, layout, mappings)."""
     
-    def __init__(self, sheet_config: Dict[str, Any], sheet_name: str, args: Any = None, invoice_data: Optional[Dict[str, Any]] = None):
+    def __init__(self, sheet_config: Dict[str, Any], sheet_name: str, args: Any, invoice_data: InvoiceDocument):
         self._sheet_config = sheet_config
         self.sheet_name = sheet_name
         self.args = args
@@ -85,5 +86,5 @@ class BundleResolver:
             'mapping_rules': mapping_rules,
             'static_payload': layout_config.get('static_payload', {}),
             'table_key': table_key,
-            'footer_data': self.invoice_data.get('footer_data', {}) if self.invoice_data else {},
+            'footer_data': self.invoice_data.footer_data.model_dump(),
         }

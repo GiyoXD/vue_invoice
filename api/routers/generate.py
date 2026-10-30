@@ -1,5 +1,6 @@
 import logging
 import json
+import os
 import tempfile
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -9,9 +10,12 @@ from pathlib import Path
 from core.system_config import sys_config
 from core.orchestrator import Orchestrator
 from core.invoice_generator.resolvers import InvoiceAssetResolver
-from core.invoice_generator.utils.aggregation_modifier import apply_aggregation_adjustment
-from core.data_parser.data_processor import inject_net_weight_pricing
-from core.models import InvoiceDocument
+from core.services import AdjustmentService
+from core.data_parser.data_processor import (
+    build_single_table,
+    calculate_all_footers,
+)
+from core.models import InvoiceDocument, InvoiceInfo, SingleTable
 from core.data_parser.util.serializer import Serializer
 
 router = APIRouter(prefix="/api", tags=["generate"])
@@ -73,37 +77,46 @@ def generate_invoice(request: GenerateRequest):
              return JSONResponse(status_code=500, content={"error": f"Failed to load JSON data: {str(e)}"})
 
         # Wrap loaded JSON
-        doc = InvoiceDocument.from_payload(full_data)
+        doc = InvoiceDocument.model_validate(full_data)
 
         # Update with overrides
-        inv_info = doc.extra.setdefault("invoice_info", {})
-        inv_info["col_inv_no"] = request.invoice_no
-        inv_info["col_inv_date"] = request.invoice_date
-        inv_info["col_inv_ref"] = request.invoice_ref
+        doc.invoice_info = InvoiceInfo(
+            col_inv_no=request.invoice_no,
+            col_inv_date=request.invoice_date,
+            col_inv_ref=request.invoice_ref or "",
+        )
 
         # Price adjustments
         price_adj = request.price_adjustment
 
         # Net Weight Pricing Mode: inject computed columns if global_unit_price is provided
         if request.pricing_net_weight or request.global_unit_price is not None:
-            doc.metadata["pricing_net_weight"] = True
+            doc.metadata.pricing_net_weight = True
             if request.global_unit_price is not None:
-                inject_net_weight_pricing(doc.tables, request.global_unit_price)
-                logger.info(f"Net weight pricing: Injected unit_price={request.global_unit_price}")
+                AdjustmentService.apply_net_weight_pricing(doc, request.global_unit_price)
 
-        # Invalidate caches and compute base aggregations
-        doc.invalidate_caches()
-        doc.price_adjustment = price_adj or []
-        full_data = doc.to_dict()
+        # Always rebuild fresh single_table and footers from base_rows to prevent adjustment stacking
+        doc.single_table = SingleTable.model_validate(build_single_table(
+            data=doc.base_rows,
+            decimals_map=doc.customer_decimals,
+            chunk_size=doc.metadata.DAF_chunk_size,
+            item_separator=doc.metadata.DAF_intra_separator,
+            line_separator=doc.metadata.DAF_inter_separator,
+        ))
+        doc.footer_data = calculate_all_footers(
+            processed_tables=doc.tables,
+            decimals_map=doc.customer_decimals,
+        )
+        doc.price_adjustment = []
 
         if price_adj:
-            full_data = apply_aggregation_adjustment(full_data, price_adj)
-            doc = InvoiceDocument.from_payload(full_data)
+            AdjustmentService.apply_price_adjustments(doc, price_adj)
+
+        # Serialize once for disk persistence
+        full_data = doc.model_dump(by_alias=True, exclude_none=True)
 
         # PERSIST changes to disk
         try:
-            import os
-
             # Atomic write to prevent truncation
             temp_fd, temp_path = tempfile.mkstemp(
                 suffix='.json.tmp', dir=str(json_path_obj.parent)

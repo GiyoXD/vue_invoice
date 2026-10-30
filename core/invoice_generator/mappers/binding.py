@@ -16,13 +16,15 @@ class TableBinding:
     static_payload: Dict[str, Any] = field(default_factory=dict)
     footer_data: Dict[str, Any] = field(default_factory=dict)
     mode: InvoiceMode = field(default_factory=InvoiceMode)
+    table_key: Optional[str] = None
 
     @classmethod
     def from_bundles(
         cls,
         data_config: Optional[Dict[str, Any]] = None,
         context_config: Optional[Dict[str, Any]] = None,
-        layout_config: Optional[Dict[str, Any]] = None
+        layout_config: Optional[Dict[str, Any]] = None,
+        mode: Optional[InvoiceMode] = None,
     ) -> "TableBinding":
         """The official gate: ingests raw bundles, normalizes rows, and resolves mode."""
         data_config = data_config or {}
@@ -38,13 +40,16 @@ class TableBinding:
             {}
         )
 
+        resolved_mode = mode or (InvoiceMode.from_dict(context_config) if context_config else InvoiceMode())
+
         return cls(
             data=normalize_source_to_rows(data_config.get('data_source')),
             mapping_rules=data_config.get('mapping_rules') or {},
             sheet_layout=sheet_layout,
             static_payload=dict(raw_static),
             footer_data=data_config.get('footer_data') or {},
-            mode=InvoiceMode.from_context(context_config)
+            mode=resolved_mode,
+            table_key=data_config.get('table_key'),
         )
 
     def resolve(self) -> "ResolvedTableData":

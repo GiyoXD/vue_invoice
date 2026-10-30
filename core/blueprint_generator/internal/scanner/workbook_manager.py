@@ -4,7 +4,7 @@ from typing import Dict, List, Any, Optional
 import openpyxl
 
 from core.blueprint_generator.schema import BlueprintSchema
-from core.utils.snitch import snitch
+
 from .models import ColumnInfo, SheetAnalysis, TemplateAnalysisResult
 from .header_detector import BoundaryDetector
 from .sheet_manager import SheetManager
@@ -20,7 +20,7 @@ class WorkbookManager:
         self.boundary_detector = BoundaryDetector()
         self.sheet_manager = SheetManager(self.boundary_detector)
 
-    @snitch
+
     def scan_template(self, template_path: str, mapping_config: Optional[Dict[str, Any]] = None, 
                       workbook: Optional[openpyxl.Workbook] = None) -> TemplateAnalysisResult:
         """

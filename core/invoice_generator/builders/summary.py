@@ -21,7 +21,7 @@ class SummaryBuilder(TableSectionBuilder):
     ):
         super().__init__(grid)
         self.summary_config = summary_config or FooterConfigModel()
-        self.payload = dict(payload) if isinstance(payload, dict) else {}
+        self.payload = dict(payload or {})
 
     def build(self) -> int:
         if self.summary_config is None or not self.summary_config.rows:
@@ -29,19 +29,12 @@ class SummaryBuilder(TableSectionBuilder):
             return self.grid.start_row_index + self.grid._cursor_row
 
         try:
-            flat_payload = dict(self.payload)
-            ws = self.payload.get("weight_summary")
-            if isinstance(ws, dict):
-                flat_payload.update(ws)
-
-            logger.info(f"[SummaryBuilder] Building summary with payload keys: {list(flat_payload.keys())}")
+            logger.info(f"[SummaryBuilder] Building summary with payload keys: {list(self.payload.keys())}")
             rows_rendered = self._build_declarative_section(
                 rows_schema=self.summary_config.rows,
-                payload=flat_payload,
+                payload=self.payload,
                 default_context="summary"
             )
-
-
 
             if rows_rendered == 0:
                 logger.warning("[SummaryBuilder] Built 0 rows. Check if source_list keys exist in payload.")
@@ -57,4 +50,3 @@ class SummaryBuilder(TableSectionBuilder):
         except Exception as e:
             logger.exception("[SummaryBuilder] FATAL ERROR during summary generation")
             raise
-

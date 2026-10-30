@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Union, Tuple
 
 from .models import ResolvedTableData, ResolvedTableFooter, MappingContext, InvoiceMode
 from .binding import TableBinding
+from core.models import InvoiceDocument
 from core.invoice_generator.models.config.layout import SheetLayoutModel
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ class TableDataMapper:
         self.static_payload = self.binding.static_payload
         self.footer_data = self.binding.footer_data
         self.mode = self.binding.mode
+        self.table_key = self.binding.table_key
 
         self.column_id_map = {}
         self.column_map = {}
@@ -61,14 +63,24 @@ class TableDataMapper:
 
         leather_summary, weight_summary, pallet_summary_total = extract_summaries(
             data_source=self.data_source,
-            footer_data=self.footer_data
+            footer_data=self.footer_data,
+            table_key=self.table_key
         )
 
-        resolved_footer = ResolvedTableFooter(
-            leather_summary=leather_summary,
-            weight_summary=weight_summary,
-            pallet_summary_total=pallet_summary_total
-        )
+        footer_kwargs = dict(self.footer_data or {})
+        if self.table_key is not None and isinstance(footer_kwargs.get("table_totals"), list):
+            try:
+                idx = int(self.table_key)
+                if 0 <= idx < len(footer_kwargs["table_totals"]):
+                    footer_kwargs["grand_total"] = footer_kwargs["table_totals"][idx]
+            except (ValueError, TypeError):
+                pass
+        footer_kwargs.update({
+            "leather_summary": leather_summary,
+            "weight_summary": weight_summary,
+            "pallet_summary_total": pallet_summary_total,
+        })
+        resolved_footer = ResolvedTableFooter(**footer_kwargs)
 
         return ResolvedTableData(
             data_rows=data_rows,
@@ -80,15 +92,17 @@ class TableDataMapper:
 
     @staticmethod
     def create_from_bundles(
-        data_config: Dict[str, Any],
-        context_config: Dict[str, Any],
-        layout_config: Optional[Dict[str, Any]] = None
+        data_config: Optional[Dict[str, Any]] = None,
+        context_config: Optional[Dict[str, Any]] = None,
+        layout_config: Optional[Dict[str, Any]] = None,
+        mode: Optional[InvoiceMode] = None
     ) -> 'TableDataMapper':
         """Factory method to create TableDataMapper from bundle configs via TableBinding gate."""
         binding = TableBinding.from_bundles(
             data_config=data_config,
             context_config=context_config,
-            layout_config=layout_config
+            layout_config=layout_config,
+            mode=mode,
         )
         return TableDataMapper(binding=binding)
 
@@ -148,26 +162,38 @@ class TableFooterMapper:
         """Resolves summary totals."""
         leather_summary, weight_summary, pallet_summary_total = extract_summaries(
             data_source=self.data_source,
-            footer_data=self.footer_data
+            footer_data=self.footer_data,
+            table_key=self.binding.table_key
         )
 
-        return ResolvedTableFooter(
-            leather_summary=leather_summary,
-            weight_summary=weight_summary,
-            pallet_summary_total=pallet_summary_total
-        )
+        footer_kwargs = dict(self.footer_data or {})
+        if self.binding.table_key is not None and isinstance(footer_kwargs.get("table_totals"), list):
+            try:
+                idx = int(self.binding.table_key)
+                if 0 <= idx < len(footer_kwargs["table_totals"]):
+                    footer_kwargs["grand_total"] = footer_kwargs["table_totals"][idx]
+            except (ValueError, TypeError):
+                pass
+        footer_kwargs.update({
+            "leather_summary": leather_summary,
+            "weight_summary": weight_summary,
+            "pallet_summary_total": pallet_summary_total,
+        })
+        return ResolvedTableFooter(**footer_kwargs)
 
     @staticmethod
     def create_from_bundles(
-        data_config: Dict[str, Any],
-        context_config: Dict[str, Any],
-        layout_config: Optional[Dict[str, Any]] = None
+        data_config: Optional[Dict[str, Any]] = None,
+        context_config: Optional[Dict[str, Any]] = None,
+        layout_config: Optional[Dict[str, Any]] = None,
+        mode: Optional[InvoiceMode] = None
     ) -> 'TableFooterMapper':
         """Factory method to create TableFooterMapper from bundle configs via TableBinding gate."""
         binding = TableBinding.from_bundles(
             data_config=data_config,
             context_config=context_config,
-            layout_config=layout_config
+            layout_config=layout_config,
+            mode=mode,
         )
         return TableFooterMapper(binding=binding)
 
@@ -187,12 +213,17 @@ def resolve_flat_footer_payload(
 
 
 def resolve_summary_payload(
-    invoice_data: Optional[Dict[str, Any]] = None,
+    invoice_data: Optional[Union[InvoiceDocument, Dict[str, Any]]] = None,
     footer_data_model: Optional[Any] = None
 ) -> Dict[str, Any]:
     """Resolves structured summary payload for summary sections."""
-    invoice_data = invoice_data or {}
-    footer_dict = invoice_data.get('footer_data') or {}
+    if isinstance(invoice_data, InvoiceDocument):
+        footer_dict = invoice_data.footer_data.model_dump() if invoice_data.footer_data else {}
+    elif isinstance(invoice_data, dict):
+        footer_dict = invoice_data.get('footer_data') or {}
+    else:
+        footer_dict = {}
+
     raw_grand_total = footer_dict.get('grand_total') or {}
 
     grand_total_target = resolve_flat_footer_payload(raw_grand_total, footer_data_model)
@@ -213,13 +244,25 @@ def resolve_summary_payload(
         'weight_gross': gross_weight
     }
 
-    leather_summary_target = footer_dict.get('leather_summary') or []
+    leather_summary_target = (
+        footer_dict.get('leather_summary')
+        or getattr(footer_data_model, 'leather_summary', None)
+        or []
+    )
 
-    return {
+    payload: Dict[str, Any] = {
         'grand_total': grand_total_target,
         'weight_summary': weight_summary_target,
-        'leather_summary': leather_summary_target
+        'leather_summary': leather_summary_target,
     }
+    for k, v in footer_dict.items():
+        if k not in payload:
+            payload[k] = v
+    if footer_data_model and getattr(footer_data_model, 'model_extra', None):
+        for k, v in footer_data_model.model_extra.items():
+            if k not in payload:
+                payload[k] = v
+    return payload
 
 
 __all__ = [
@@ -230,5 +273,3 @@ __all__ = [
     "resolve_flat_footer_payload",
     "resolve_summary_payload",
 ]
-
-

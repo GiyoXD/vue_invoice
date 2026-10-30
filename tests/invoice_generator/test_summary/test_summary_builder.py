@@ -142,3 +142,49 @@ def test_summary_builder_bounds_registration():
     # Assert section bounds were correctly registered on the grid
     assert "summary" in grid._sections
     assert grid._sections["summary"] == (0, 1)
+
+
+def test_summary_builder_open_footer_data_passthrough():
+    from core.invoice_generator.mappers.mapper import resolve_summary_payload
+
+    column_mapping = {"col_po": 1, "col_item": 2}
+    style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
+    grid = Grid(column_mapping, style_registry)
+    grid.set_start_row(1)
+
+    rows = [
+        [{"col_id": "col_item", "value": "NOTE: {custom_scalar}", "style_context": "summary"}],
+        {
+            "source_list": "custom_addon_list",
+            "cells": [{"col_id": "col_po", "style_context": "summary"}]
+        }
+    ]
+    summary_config = FooterConfigModel(rows=rows)
+
+    invoice_data = {
+        "footer_data": {
+            "grand_total": {"col_pallet_count": 3},
+            "custom_scalar": "OPEN-VALUE",
+            "custom_addon_list": [
+                {"col_po": "CUSTOM-1"},
+                {"col_po": "CUSTOM-2"}
+            ]
+        }
+    }
+
+    payload = resolve_summary_payload(invoice_data=invoice_data)
+    assert payload["custom_scalar"] == "OPEN-VALUE"
+    assert payload["custom_addon_list"] == [{"col_po": "CUSTOM-1"}, {"col_po": "CUSTOM-2"}]
+
+    builder = SummaryBuilder(
+        grid=grid,
+        summary_config=summary_config,
+        payload=payload
+    )
+    builder.build()
+
+    assert grid._cursor_row == 3
+    assert grid._grid[0][2].value == "NOTE: OPEN-VALUE"
+    assert grid._grid[1][1].value == "CUSTOM-1"
+    assert grid._grid[2][1].value == "CUSTOM-2"
+

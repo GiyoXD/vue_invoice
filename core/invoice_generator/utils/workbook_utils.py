@@ -302,13 +302,13 @@ def build_output_filename(ctx):
 
     # Extract invoice_id from invoice_data
     inv_no = ""
-    if 'invoice_info' in ctx.invoice_data:
-        inv_no = ctx.invoice_data['invoice_info'].get('col_inv_no', "") or \
-                 ctx.invoice_data['invoice_info'].get('inv_no', "")
+    if ctx.invoice_data and ctx.invoice_data.invoice_info:
+        inv_no = ctx.invoice_data.invoice_info.col_inv_no
+
 
     if not inv_no and ctx.invoice_data:
-        doc = ctx.invoice_data if isinstance(ctx.invoice_data, InvoiceDocument) else InvoiceDocument.from_payload(ctx.invoice_data)
-        for row in doc.base_rows:
+
+        for row in ctx.invoice_data.base_rows:
             if row.col_inv_no:
                 inv_no = str(row.col_inv_no)
                 break

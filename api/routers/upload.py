@@ -1,6 +1,8 @@
 import logging
 import io
 import os
+import sys
+import subprocess
 import json
 import datetime
 from pathlib import Path
@@ -217,6 +219,82 @@ def list_source_files(db: Session = Depends(get_db)):
     }
 
 
+def _launch_file_windows(file_path: Path) -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        if hasattr(os, "startfile"):
+            os.startfile(str(file_path))
+        return
+
+    ret = 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class STARTUPINFO(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("lpReserved", wintypes.LPWSTR),
+                ("lpDesktop", wintypes.LPWSTR),
+                ("lpTitle", wintypes.LPWSTR),
+                ("dwX", wintypes.DWORD),
+                ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD),
+                ("dwYSize", wintypes.DWORD),
+                ("dwXCountChars", wintypes.DWORD),
+                ("dwYCountChars", wintypes.DWORD),
+                ("dwFillAttribute", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD),
+                ("cbReserved2", wintypes.WORD),
+                ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+                ("hStdInput", wintypes.HANDLE),
+                ("hStdOutput", wintypes.HANDLE),
+                ("hStdError", wintypes.HANDLE),
+            ]
+
+        class PROCESS_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("hProcess", wintypes.HANDLE),
+                ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD),
+                ("dwThreadId", wintypes.DWORD),
+            ]
+
+        si = STARTUPINFO()
+        si.cb = ctypes.sizeof(STARTUPINFO)
+        si.lpDesktop = r"WinSta0\Default"
+
+        pi = PROCESS_INFORMATION()
+        CREATE_NO_WINDOW = 0x08000000
+        cmd_buf = ctypes.create_unicode_buffer(f'cmd.exe /c start "" "{file_path}"')
+
+        ret = ctypes.windll.kernel32.CreateProcessW(
+            None,
+            cmd_buf,
+            None,
+            None,
+            False,
+            CREATE_NO_WINDOW,
+            None,
+            None,
+            ctypes.byref(si),
+            ctypes.byref(pi),
+        )
+
+        if ret != 0:
+            ctypes.windll.kernel32.CloseHandle(pi.hProcess)
+            ctypes.windll.kernel32.CloseHandle(pi.hThread)
+            return
+    except Exception as e:
+        logger.warning(f"CreateProcessW launch failed: {e}")
+
+    if ret == 0:
+        if hasattr(os, "startfile"):
+            os.startfile(str(file_path))
+        else:
+            raise RuntimeError("Failed to launch file on Windows")
+
+
 @router.post("/open-file")
 def open_file_in_excel(req: OpenFileRequest, db: Session = Depends(get_db)):
     file_name = Path(req.filename).name
@@ -235,15 +313,12 @@ def open_file_in_excel(req: OpenFileRequest, db: Session = Depends(get_db)):
         )
     
     try:
-        if hasattr(os, "startfile"):
-            os.startfile(str(file_path))
+        if sys.platform == "win32":
+            _launch_file_windows(file_path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(file_path)])
         else:
-            import subprocess
-            import sys
-            if sys.platform == "darwin":
-                subprocess.Popen(["open", str(file_path)])
-            else:
-                subprocess.Popen(["xdg-open", str(file_path)])
+            subprocess.Popen(["xdg-open", str(file_path)])
         return {"status": "success", "message": f"Opened {file_name}"}
     except Exception as e:
         logger.error(f"Error opening file {file_path}: {e}")

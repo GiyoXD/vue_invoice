@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ResolvedTableFooter(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     grand_total: Optional[Dict[str, Any]] = None
     leather_summary: Optional[Any] = None
     weight_summary: Optional[Dict[str, Any]] = None
@@ -107,27 +109,6 @@ class InvoiceMode:
         return self.pricing_basis == "net_weight"
 
     @classmethod
-    def from_context(cls, context: Optional[Dict[str, Any]] = None) -> "InvoiceMode":
-        """Extracts InvoiceMode from runtime context bundle (args and metadata)."""
-        if not context:
-            return cls()
-        args = context.get('args')
-        fmt = context.get('invoice_format') or context.get('format')
-        if not fmt and args:
-            if getattr(args, 'item_merged', False): fmt = 'item_merged'
-            elif getattr(args, 'custom', False): fmt = 'custom'
-            elif getattr(args, 'DAF', False): fmt = 'daf'
-
-        invoice_data = context.get('invoice_data') or {}
-        metadata = invoice_data.get('metadata') or context.get('metadata') or {}
-        basis = context.get('pricing_basis') or metadata.get('pricing_basis')
-        if not basis:
-            pricing_net_weight = context.get('pricing_net_weight') or metadata.get('pricing_net_weight')
-            basis = "net_weight" if pricing_net_weight else "sqft"
-
-        return cls(invoice_format=fmt or "standard", pricing_basis=basis or "sqft")
-
-    @classmethod
     def from_dict(cls, data: Optional[Union["InvoiceMode", Dict[str, Any]]] = None) -> "InvoiceMode":
         if isinstance(data, cls):
             return data
@@ -160,4 +141,3 @@ __all__ = [
     "VALID_INVOICE_FORMATS",
     "VALID_PRICING_BASES",
 ]
-

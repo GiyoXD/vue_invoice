@@ -18,7 +18,7 @@ from ..addons import AddonRegistry
 from .footer import build_footer
 from .summary import build_summary
 
-from core.utils.snitch import snitch
+
 from core.invoice_generator.utils.formula_formatter import extract_decimal_places
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ class ConfigBuilder:
         self.fallback_mappings = fallback_mappings or {}
         self._default_mapping_keys = set()
     
-    @snitch
+
     def build_config(self, analysis: TemplateAnalysisResult, fallback_mappings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """
         Build complete bundle config from template analysis.
