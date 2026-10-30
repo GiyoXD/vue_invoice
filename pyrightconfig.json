@@ -1,0 +1,14 @@
+{
+  "include": [
+    "core",
+    "api"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/tests"
+  ],
+  "typeCheckingMode": "standard",
+  "reportMissingTypeStubs": false,
+  "reportUnknownMemberType": true,
+  "reportUnknownVariableType": true
+}
