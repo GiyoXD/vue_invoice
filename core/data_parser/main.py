@@ -100,6 +100,7 @@ def main(
             input_filename = input_name
 
         logging.info(f"Processing workbook: {input_filename}")
+        customer_decimals = cfg.resolve_customer_decimals(input_filename)
 
         
         # ... [Rest of logic continues largely unchanged but inside this block] ...
@@ -174,12 +175,11 @@ def main(
                      processed_tables.append([])
                      continue
 
-                # --- 5.0.5: Normalize column types to Decimal/int ---
-                data_processor.normalize_table_types(current_table_data)
-
                 # 5a. CBM
                 data_after_cbm = data_processor.process_cbm_column(current_table_data)
-                data_normalized = data_after_cbm
+
+                # --- 5.0.5: Normalize column types to Decimal/int ---
+                data_normalized = data_processor.normalize_table_types(data_after_cbm, decimals_map=customer_decimals)
 
                 # --- 5.1: Validate Presence of Essential Data ---
                 validate_data(data_normalized, table_id_str, column_mapping, monitor=monitor, phase='presence', parser_mode=parser_mode)
@@ -194,7 +194,7 @@ def main(
                         # This throws a DataValidationError if any single cell is inconsistent in the source data.
                         validate_data(data_normalized, table_id_str, column_mapping, monitor=monitor, phase='integrity', ignore_tare_warning=ignore_tare_warning, parser_mode=parser_mode)
 
-                        data_after_distribution = data_processor.distribute_values(data_normalized, cfg.COLUMNS_TO_DISTRIBUTE, cfg.DISTRIBUTION_BASIS_COLUMN)
+                        data_after_distribution = data_processor.distribute_values(data_normalized, cfg.COLUMNS_TO_DISTRIBUTE, cfg.DISTRIBUTION_BASIS_COLUMN, decimals_map=customer_decimals)
                         
                         # Validate distributed CBM and PCS proportions
                         validate_data(
@@ -226,12 +226,6 @@ def main(
         # --- 7. Output / Further Steps ---
         logging.debug(f"Final processed data structure contains {len(processed_tables)} table(s).")
         logging.debug(f"Primary aggregation mode used for DAF Compounding: {aggregation_mode_used.upper()}")
-
-
-
-
-        # Resolve customer decimal rounding configuration
-        customer_decimals = cfg.resolve_customer_decimals(input_filename)
 
         # --- 8. Export Results to JSON ---
         input_stem = Path(input_filename).stem

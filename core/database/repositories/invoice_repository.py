@@ -354,7 +354,7 @@ class InvoiceRepository:
             )
 
             items_to_add: List[InvoiceItem] = []
-            for table in data.get("multi_table") or []:
+            for table in (data.get("detail_tables") or []):
                 if isinstance(table, list):
                     for row in table:
                         if isinstance(row, dict):

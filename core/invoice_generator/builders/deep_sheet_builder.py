@@ -44,9 +44,9 @@ class DeepSheetBuilder:
             ref_no = invoice_data.invoice_info.col_inv_ref
             inv_date = invoice_data.invoice_info.col_inv_date
         
-        # source 2: InvoiceDocument base_rows
+        # source 2: InvoiceDocument detail_rows
         if not (inv_no and ref_no and inv_date):
-            for row in invoice_data.base_rows:
+            for row in invoice_data.detail_rows:
                 if not inv_no and row.col_inv_no:
                     inv_no = str(row.col_inv_no)
                 if not ref_no and row.col_inv_ref:

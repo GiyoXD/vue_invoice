@@ -5,6 +5,16 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 from .invoice_row import InvoiceRow
 
 
+DEFAULT_CUSTOMER_DECIMALS: Dict[str, int] = {
+    "col_amount": 2,
+    "col_qty_sf": 2,
+    "col_unit_price": 2,
+    "col_net": 2,
+    "col_gross": 2,
+    "col_cbm": 2,
+}
+
+
 class InvoiceInfo(BaseModel):
     model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
 
@@ -40,7 +50,7 @@ class FooterData(BaseModel):
     leather_summary: List[Dict[str, Any]] = Field(default_factory=list)
 
 
-class SingleTable(BaseModel):
+class Aggregations(BaseModel):
     model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
 
     standard: List[Dict[str, Any]] = Field(default_factory=list)
@@ -91,18 +101,14 @@ class InvoiceDocument(BaseModel):
     model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
 
     metadata: InvoiceMetadata = Field(default_factory=InvoiceMetadata)
-    tables: List[List[InvoiceRow]] = Field(
-        default_factory=list,
-        validation_alias=AliasChoices("tables", "multi_table"),
-        serialization_alias="multi_table",
-    )
-    single_table: SingleTable = Field(default_factory=SingleTable)
+    detail_tables: List[List[InvoiceRow]] = Field(default_factory=list)
+    aggregations: Aggregations = Field(default_factory=Aggregations)
     footer_data: FooterData = Field(default_factory=FooterData)
     invoice_info: InvoiceInfo = Field(default_factory=InvoiceInfo)
     price_adjustment: List[Any] = Field(default_factory=list)
-    customer_decimals: Dict[str, int] = Field(default_factory=dict)
+    customer_decimals: Dict[str, int] = Field(default_factory=lambda: dict(DEFAULT_CUSTOMER_DECIMALS))
 
     @property
-    def base_rows(self) -> List[InvoiceRow]:
-        return [row for table in self.tables for row in table]
+    def detail_rows(self) -> List[InvoiceRow]:
+        return [row for table in self.detail_tables for row in table]
 

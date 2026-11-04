@@ -327,7 +327,7 @@ def _check_discount_in_invoice_data(invoice_data: InvoiceDocument) -> bool:
     """Scans invoice_data for any row where 'col_level' contains '折扣'."""
     if not invoice_data:
         return False
-    return any('折扣' in (row.col_level or '') for row in invoice_data.base_rows)
+    return any('折扣' in (row.col_level or '') for row in invoice_data.detail_rows)
 
 
 def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
@@ -396,7 +396,7 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
 
 def _get_processor(ds_type: str, ctx: ProcessorContext):
     """Factory method for processors."""
-    if ds_type in ["processed_tables_multi", "processed_tables", "detail_packing_list"]:
+    if ds_type in ["detail_tables", "processed_tables_multi", "processed_tables", "detail_packing_list"]:
         return MultiTableProcessor(ctx)
     elif "aggregation" in ds_type or ds_type in ["DAF_aggregation", "summary_packing_list"]:
         # Fallback to aggregation for unknown/custom types that have 'aggregation' in the name

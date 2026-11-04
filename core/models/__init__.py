@@ -11,12 +11,13 @@ from .cell import (
 from .grid import Grid
 from .invoice_row import InvoiceRow
 from .invoice_document import (
+    DEFAULT_CUSTOMER_DECIMALS,
     InvoiceMetadata,
     InvoiceInfo,
     InvoiceDocument,
     FooterTotals,
     FooterData,
-    SingleTable,
+    Aggregations,
 )
 
 __all__ = [
@@ -30,10 +31,11 @@ __all__ = [
     "UnitRow",
     "Grid",
     "InvoiceRow",
+    "DEFAULT_CUSTOMER_DECIMALS",
     "InvoiceMetadata",
     "InvoiceInfo",
     "InvoiceDocument",
     "FooterTotals",
     "FooterData",
-    "SingleTable",
+    "Aggregations",
 ]

@@ -4,7 +4,7 @@ from .distribution import ProcessingError, distribute_values, inject_net_weight_
 from .cbm import process_cbm_column
 from .pallet import normalize_pallet_count, format_pallet_counts_to_xy
 from .normalization import normalize_table_types
-from .single_table import (
+from .aggregations import (
     Aggregator,
     aggregate_standard_by_po_item_price,
     aggregate_custom_by_po_item,
@@ -16,7 +16,7 @@ from .single_table import (
     perform_DAF_compounding,
     execute_strategy,
     run_aggregation_pipeline,
-    build_single_table,
+    build_aggregations,
 )
 from .footer import calculate_all_footers
 
@@ -41,6 +41,6 @@ __all__ = [
     "perform_DAF_compounding",
     "execute_strategy",
     "run_aggregation_pipeline",
-    "build_single_table",
+    "build_aggregations",
     "calculate_all_footers",
 ]

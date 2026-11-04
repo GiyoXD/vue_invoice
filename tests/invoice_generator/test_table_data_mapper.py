@@ -329,14 +329,14 @@ def test_table_data_mapper_with_typed_invoice_document():
     from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow
     
     meta = InvoiceMetadata(filename="sample.xlsx", pricing_net_weight=True)
-    doc = InvoiceDocument(metadata=meta, tables=[[InvoiceRow(col_po="PO-1", col_desc="Bag")]])
+    doc = InvoiceDocument(metadata=meta, detail_tables=[[InvoiceRow(col_po="PO-1", col_desc="Bag")]])
     
     mode = InvoiceMode(
         invoice_format="standard",
         pricing_basis="net_weight" if doc.metadata.pricing_net_weight else "sqft"
     )
     
-    data_config = {"data_source": [r.to_dict() for r in doc.base_rows]}
+    data_config = {"data_source": [r.to_dict() for r in doc.detail_rows]}
     context_config = {"invoice_data": doc}
     
     mapper = TableDataMapper.create_from_bundles(

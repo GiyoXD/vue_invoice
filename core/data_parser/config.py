@@ -4,6 +4,7 @@ import re
 import logging
 from typing import Dict, Any, Optional
 from pathlib import Path
+from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
 
 logger = logging.getLogger(__name__)
 
@@ -259,7 +260,7 @@ def resolve_customer_decimals(input_filename: Optional[str]) -> Dict[str, int]:
 
     Fallback default: {"col_amount": 2, "col_qty_sf": 2, "col_unit_price": 2}.
     """
-    fallback: Dict[str, int] = {"col_amount": 2, "col_qty_sf": 2, "col_unit_price": 2}
+    fallback: Dict[str, int] = dict(DEFAULT_CUSTOMER_DECIMALS)
     if not input_filename:
         logger.debug("No input_filename provided for decimal resolution. Using fallback defaults.")
         return fallback

@@ -624,7 +624,7 @@ def test_accept_processed_invoice(db):
     with pytest.raises(ValueError, match=r"(?i)missing footer_data or grand_total"):
         repo.accept_processed_invoice(filename, {"footer_data": {"no_gt": 123}})
 
-    # 2. Full accept flow with multi_table and price_adjustment
+    # 2. Full accept flow with detail_tables and price_adjustment
     invoice_payload = {
         "footer_data": {
             "grand_total": {
@@ -634,7 +634,7 @@ def test_accept_processed_invoice(db):
                 "col_amount": 5000.0,
             }
         },
-        "multi_table": [
+        "detail_tables": [
             [
                 {
                     "col_item": "ITEM-A1",
@@ -714,7 +714,7 @@ def test_accept_processed_invoice(db):
                 "col_amount": 1000.0,
             }
         },
-        "multi_table": [
+        "detail_tables": [
             [
                 {
                     "col_item": "ITEM-REPLACE",
@@ -733,14 +733,14 @@ def test_accept_processed_invoice(db):
     assert len(new_items) == 1
     assert new_items[0].col_item == "ITEM-REPLACE"
 
-    # 4. Empty multi_table handling
+    # 4. Empty detail_tables handling
     empty_multi_payload = {
         "footer_data": {
             "grand_total": {
                 "col_amount": 750.0,
             }
         },
-        "multi_table": [],
+        "detail_tables": [],
     }
     fb_record = repo.accept_processed_invoice("test_fb_empty_multi.json", empty_multi_payload)
     assert fb_record.item_count == 0
@@ -761,7 +761,7 @@ def test_accept_processed_invoice_list_style_adjustments(db):
                 "col_amount": 2500.0,
             }
         },
-        "multi_table": [
+        "detail_tables": [
             [
                 {
                     "col_item": "ITEM-X",

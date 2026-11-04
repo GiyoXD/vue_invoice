@@ -2,7 +2,7 @@ import pytest
 from decimal import Decimal
 from typing import Any, Dict, List
 
-from core.data_parser.data_processor.single_table.daf import perform_DAF_compounding, format_chunks
+from core.data_parser.data_processor.aggregations.daf import perform_DAF_compounding, format_chunks
 
 
 def test_daf_empty_input():

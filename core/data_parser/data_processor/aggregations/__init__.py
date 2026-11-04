@@ -1,6 +1,6 @@
 from typing import List, Dict, Any, Optional
 
-from .engine import Aggregator, coerce_input_row
+from .engine import Aggregator
 from .reducers import (
     int_sum_reducer,
     decimal_sum_reducer,
@@ -10,7 +10,6 @@ from .reducers import (
 from .footers import calculate_footer_totals
 from .serializer import format_aggregation_as_list
 from .aggregations import (
-    quantize_record,
     finalize_standard_aggregation,
     finalize_item_merged_aggregation,
     aggregate_standard_by_po_item_price,
@@ -31,14 +30,14 @@ from .schema import (
 )
 
 
-def build_single_table(
+def build_aggregations(
     data: List[Dict[str, Any]],
     decimals_map: Optional[Dict[str, int]] = None,
     chunk_size: int = 2,
     item_separator: str = "/",
     line_separator: str = "\n",
 ) -> Dict[str, Any]:
-    data = [coerce_input_row(r) for r in data if r]
+    data = [r for r in data if r]
     std_map = {}
     cust_map = {}
     aggregate_standard_by_po_item_price(data, std_map, decimals_map=decimals_map)
@@ -72,7 +71,7 @@ def build_single_table(
     }
 
 
-run_aggregation_pipeline = build_single_table
+run_aggregation_pipeline = build_aggregations
 
 __all__ = [
     "Aggregator",
@@ -82,7 +81,6 @@ __all__ = [
     "first_non_empty_reducer",
     "calculate_footer_totals",
     "format_aggregation_as_list",
-    "quantize_record",
     "finalize_standard_aggregation",
     "finalize_item_merged_aggregation",
     "aggregate_standard_by_po_item_price",
@@ -93,8 +91,7 @@ __all__ = [
     "perform_DAF_compounding",
     "DAFCompoundingResult",
     "FinalDAFResultType",
-    "build_single_table",
-    "coerce_input_row",
+    "build_aggregations",
     "execute_strategy",
     "run_aggregation_pipeline",
     "INVOICE_LINE_ITEM_COLUMNS",

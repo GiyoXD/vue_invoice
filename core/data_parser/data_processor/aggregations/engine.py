@@ -1,55 +1,7 @@
-import decimal
 from collections import defaultdict
 from typing import List, Dict, Any, Optional
-from .schema import DECIMAL_COLUMNS, INTEGER_COLUMNS, TEXT_COLUMNS
 
-__all__ = ["Aggregator", "coerce_input_row"]
-
-
-def _to_decimal(val: Any) -> decimal.Decimal:
-    if val is True or val is False:
-        raise TypeError(f"Boolean value cannot be converted to Decimal: {val}")
-    d = decimal.Decimal(str(val).replace(",", "").strip())
-    if d.is_nan() or d.is_infinite():
-        raise ValueError(f"Invalid decimal value: {val}")
-    return d
-
-
-def _to_integer(val: Any) -> int:
-    if val is True or val is False:
-        raise TypeError(f"Boolean value cannot be converted to int: {val}")
-    return int(float(str(val).replace(",", "").strip()))
-
-
-def _to_text(val: Any) -> str:
-    return str(val).strip() if val is not None else ""
-
-
-def coerce_input_row(row: Any) -> Dict[str, Any]:
-    coerced = dict(row)
-    for col in DECIMAL_COLUMNS:
-        val = coerced.get(col)
-        if val is not None and str(val).strip() != "":
-            try:
-                coerced[col] = _to_decimal(val)
-            except Exception:
-                coerced[col] = None
-        elif val is not None:
-            coerced[col] = None
-    for col in INTEGER_COLUMNS:
-        val = coerced.get(col)
-        if val is not None and str(val).strip() != "":
-            try:
-                coerced[col] = _to_integer(val)
-            except Exception:
-                coerced[col] = None
-        elif val is not None:
-            coerced[col] = None
-    for col in TEXT_COLUMNS:
-        val = coerced.get(col)
-        if val is not None:
-            coerced[col] = _to_text(val)
-    return coerced
+__all__ = ["Aggregator"]
 
 
 class Aggregator:
@@ -78,10 +30,9 @@ class Aggregator:
         for row in rows:
             if not row:
                 continue
-            c_row = coerce_input_row(row)
-            key = self.key_selector(c_row)
+            key = self.key_selector(row)
             if key is not None:
-                grouped_rows[key].append(c_row)
+                grouped_rows[key].append(row)
 
         for key, group in grouped_rows.items():
             if key not in target_map:

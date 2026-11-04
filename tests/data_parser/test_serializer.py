@@ -3,7 +3,7 @@ import decimal
 import json
 import pytest
 from core.data_parser.util.serializer import Serializer
-from core.data_parser.data_processor.single_table.serializer import format_aggregation_as_list
+from core.data_parser.data_processor.aggregations.serializer import format_aggregation_as_list
 
 
 def test_serializer_default_types():

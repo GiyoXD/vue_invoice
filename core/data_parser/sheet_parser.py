@@ -430,10 +430,6 @@ def extract_multiple_tables(sheet, header_rows: List[int], column_mapping: Dict[
 
         # HOISTED: These never change per-row — build once per table
         col_letter_to_canonical = {v: k for k, v in column_mapping.items()}
-        _NUMERIC_COLS_TO_CLEAN = {
-            'col_amount', 'col_unit_price', 'col_qty_sf',
-            'col_net', 'col_gross', 'col_cbm',
-        }
         
         for current_row in range(start_data_row, end_data_row):
             tick("extract_multiple_tables", sub="rows_iterated")
@@ -468,13 +464,6 @@ def extract_multiple_tables(sheet, header_rows: List[int], column_mapping: Dict[
                 # IEEE 754 imprecision (e.g. 299.2 stored as 299.20000000000005).
                 if isinstance(cell_value, float):
                     processed_value = Decimal(str(cell_value))
-                    # Second guard: if Excel itself computed a float with noise,
-                    # str() may still carry it (e.g. 9795.400000000001).
-                    # Quantize to 7 decimal places — covers the worst-case real
-                    # precision while stripping IEEE noise at positions 14+.
-                    # NOTE: No .normalize() — it converts round numbers to 1E+3 notation.
-                    if canonical_name in _NUMERIC_COLS_TO_CLEAN:
-                        processed_value = processed_value.quantize(Decimal('0.0000000001'))
                 elif isinstance(cell_value, str):
                     processed_value = cell_value.strip()
                 else:
@@ -567,4 +556,3 @@ def find_all_header_rows(sheet, search_pattern, row_range, col_range, start_afte
     except Exception as e:
         logging.error(f"[find_all_header_rows] Error finding header rows: {e}", exc_info=True)
         return []
-

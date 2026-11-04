@@ -3,9 +3,14 @@ import pytest
 from typing import Dict, Any
 
 from core.models.invoice_row import InvoiceRow
-from core.models.invoice_document import InvoiceMetadata, InvoiceInfo, InvoiceDocument
+from core.models.invoice_document import (
+    InvoiceMetadata,
+    InvoiceInfo,
+    InvoiceDocument,
+    Aggregations,
+)
 from core.data_parser.data_processor import (
-    build_single_table,
+    build_aggregations,
     calculate_all_footers,
 )
 
@@ -73,14 +78,14 @@ def sample_metadata():
 def sample_doc(sample_metadata, sample_rows):
     row1, row2, row3 = sample_rows
     tables = [[row1, row2], [row3]]
-    base_rows = [row1, row2, row3]
-    single = build_single_table(base_rows)
+    detail_rows = [row1, row2, row3]
+    single = build_aggregations(detail_rows)
     footers = calculate_all_footers(tables)
     info = InvoiceInfo(col_inv_no="INV-100", col_inv_date="2026-10-17", col_inv_ref="REF-99")
     return InvoiceDocument(
         metadata=sample_metadata,
-        tables=tables,
-        single_table=single,
+        detail_tables=tables,
+        aggregations=single,
         footer_data=footers,
         invoice_info=info,
     )
@@ -138,19 +143,19 @@ def test_dot_access(sample_doc, sample_rows, sample_metadata):
 
     assert doc.metadata is sample_metadata
     assert doc.metadata.filename == "test_invoice.xlsx"
-    assert len(doc.tables) == 2
-    assert doc.tables[0][0] is row1
-    assert doc.tables[0][1] is row2
-    assert doc.tables[1][0] is row3
+    assert len(doc.detail_tables) == 2
+    assert doc.detail_tables[0][0] is row1
+    assert doc.detail_tables[0][1] is row2
+    assert doc.detail_tables[1][0] is row3
 
-    assert len(doc.base_rows) == 3
-    assert doc.base_rows[0] is row1
-    assert doc.base_rows[1] is row2
-    assert doc.base_rows[2] is row3
+    assert len(doc.detail_rows) == 3
+    assert doc.detail_rows[0] is row1
+    assert doc.detail_rows[1] is row2
+    assert doc.detail_rows[2] is row3
 
 
-def test_single_table_views(sample_doc):
-    st = sample_doc.single_table
+def test_aggregations_views(sample_doc):
+    st = sample_doc.aggregations
     assert len(st.standard) > 0
     assert len(st.custom) > 0
     assert len(st.manifest_by_pallet_per_po) > 0
@@ -191,23 +196,23 @@ def test_to_dict_export(sample_doc):
     assert "invoice_info" in d
     assert d["invoice_info"]["col_inv_no"] == "INV-100"
     assert "price_adjustment" in d
-    assert "multi_table" in d
+    assert "detail_tables" in d
     assert "footer_data" in d
-    assert "single_table" in d
+    assert "aggregations" in d
     assert "customer_decimals" in d
 
     assert d["metadata"]["workbook_filename"] == "test_invoice.xlsx"
     assert d["metadata"]["worksheet_name"] == "Packing List"
     assert d["metadata"]["client_prefix"] == "GIYO"
 
-    assert isinstance(d["multi_table"], list)
-    assert len(d["multi_table"]) == 2
-    assert d["multi_table"][0][0]["col_po"] == "PO-100"
-    assert d["multi_table"][0][0]["col_item"] == "ITM-A"
+    assert isinstance(d["detail_tables"], list)
+    assert len(d["detail_tables"]) == 2
+    assert d["detail_tables"][0][0]["col_po"] == "PO-100"
+    assert d["detail_tables"][0][0]["col_item"] == "ITM-A"
 
-    assert "standard" in d["single_table"]
-    assert "custom" in d["single_table"]
-    assert "manifest_by_pallet_per_po" in d["single_table"]
+    assert "standard" in d["aggregations"]
+    assert "custom" in d["aggregations"]
+    assert "manifest_by_pallet_per_po" in d["aggregations"]
 
     assert "table_totals" in d["footer_data"]
     assert "grand_total" in d["footer_data"]
@@ -226,17 +231,17 @@ def test_from_payload_roundtrip(sample_doc):
     assert restored.metadata.DAF_chunk_size == doc.metadata.DAF_chunk_size
     assert restored.invoice_info.col_inv_no == "INV-100"
 
-    assert len(restored.tables) == len(doc.tables)
-    assert len(restored.base_rows) == len(doc.base_rows)
-    for restored_row in restored.base_rows:
+    assert len(restored.detail_tables) == len(doc.detail_tables)
+    assert len(restored.detail_rows) == len(doc.detail_rows)
+    for restored_row in restored.detail_rows:
         assert isinstance(restored_row, InvoiceRow)
 
-    assert restored.base_rows[0].col_po == "PO-100"
-    assert restored.base_rows[0].col_item == "ITM-A"
-    assert restored.base_rows[0].col_amount == Decimal("2000.00")
+    assert restored.detail_rows[0].col_po == "PO-100"
+    assert restored.detail_rows[0].col_item == "ITM-A"
+    assert restored.detail_rows[0].col_amount == Decimal("2000.00")
 
     assert restored.footer_data.model_dump() == payload["footer_data"]
-    assert restored.single_table.model_dump() == payload["single_table"]
+    assert restored.aggregations.model_dump() == payload["aggregations"]
     assert restored.invoice_info.col_inv_no == payload["invoice_info"]["col_inv_no"]
 
     second_payload = restored.model_dump(by_alias=True, exclude_none=True)
@@ -250,7 +255,7 @@ def test_customer_decimals_preservation_and_mapping(sample_metadata, sample_rows
 
     doc = InvoiceDocument(
         metadata=sample_metadata,
-        tables=tables,
+        detail_tables=tables,
         customer_decimals=custom_decimals,
     )
 

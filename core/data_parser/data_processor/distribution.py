@@ -1,12 +1,14 @@
 import logging
 import decimal
 from typing import List, Dict, Any, Optional
+from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
 from ..util.converters import DataConverter
 from ..validation import DataValidationError
+from core.utils.normalization import quantize_decimal
 
 _convert_to_decimal = DataConverter.convert_to_decimal
-CBM_DECIMAL_PLACES = decimal.Decimal('0.01')
-DEFAULT_DIST_PRECISION = decimal.Decimal('0.0001')
+
+
 
 # Custom exception for data processing errors.
 # Subclasses DataValidationError so callers catching that base class see these too.
@@ -30,14 +32,17 @@ def inject_net_weight_pricing(tables: List[List[Dict[str, Any]]], global_unit_pr
             net_val = row.get('col_net')
             if net_val is not None:
                 net_dec = _convert_to_decimal(net_val)
-                if net_dec is not None and net_dec > 0:
-                    row['col_unit_price'] = price
-                    row['col_amount'] = (net_dec * price).quantize(
-                        decimal.Decimal('0.01'), rounding=decimal.ROUND_HALF_UP
-                    )
-                    if row.get('col_qty_sf') is None:
-                        row['col_qty_sf'] = decimal.Decimal('0.00')
-                    injected_count += 1
+                if net_dec is not None:
+                    row['col_net'] = net_dec
+                    if net_dec > 0:
+                        price_dec = DEFAULT_CUSTOMER_DECIMALS.get('col_unit_price', 2)
+                        amt_dec = DEFAULT_CUSTOMER_DECIMALS.get('col_amount', 2)
+                        sf_dec = DEFAULT_CUSTOMER_DECIMALS.get('col_qty_sf', 2)
+                        row['col_unit_price'] = quantize_decimal(price, places=price_dec)
+                        row['col_amount'] = quantize_decimal(net_dec * price, places=amt_dec)
+                        if row.get('col_qty_sf') is None:
+                            row['col_qty_sf'] = quantize_decimal(decimal.Decimal('0.00'), places=sf_dec)
+                        injected_count += 1
 
     logging.info(f"{prefix} Injected unit_price={price} into {injected_count} rows across {len(tables)} tables.")
     return tables
@@ -46,11 +51,14 @@ def inject_net_weight_pricing(tables: List[List[Dict[str, Any]]], global_unit_pr
 def distribute_values(
     raw_data: List[Dict[str, Any]],
     columns_to_distribute: List[str],
-    basis_column: str
+    basis_column: str,
+    decimals_map: Optional[Dict[str, int]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Distributes values in specified columns based on proportions in the basis column.
     """
+    if decimals_map is None:
+        decimals_map = DEFAULT_CUSTOMER_DECIMALS
     prefix = "[distribute_values]"
     logging.debug(f"{prefix} Starting value distribution process.")
 
@@ -119,11 +127,9 @@ def distribute_values(
                           break
 
                      basis_for_j = basis_values_dec[j]
-                     if basis_for_j is not None:
-                          distribution_rows_indices.append(j)
-                     else:
-                          distribution_rows_indices.append(j)
-                          logging.warning(f"{log_row_context}: Lookahead index {j} has MISSING basis. Will assign 0 later.")
+                     distribution_rows_indices.append(j)
+                     if basis_for_j is None:
+                         logging.warning(f"{log_row_context}: Lookahead index {j} has MISSING basis. Will assign 0 later.")
                      j += 1
 
                 if distribution_rows_indices:
@@ -139,25 +145,26 @@ def distribute_values(
 
                     if total_basis_in_block > 0 and indices_with_valid_basis:
                          distributed_sum_check = decimal.Decimal(0)
-                         dist_precision = CBM_DECIMAL_PLACES if col_name == 'col_cbm' else DEFAULT_DIST_PRECISION
+                         col_places = decimals_map.get(col_name, DEFAULT_CUSTOMER_DECIMALS.get(col_name, 2))
+                         dist_precision = decimal.Decimal(10) ** -col_places
 
                          num_valid_indices = len(indices_with_valid_basis)
                          
                          if num_valid_indices == 1:
                              k = indices_with_valid_basis[0]
-                             processed_col_values[k] = current_val_dec.quantize(dist_precision, rounding=decimal.ROUND_HALF_UP)
+                             processed_col_values[k] = current_val_dec
                              distributed_sum_check = processed_col_values[k]
                          else:
                              for k in indices_with_valid_basis[:-1]:
                                  basis_val = basis_values_dec[k]
                                  proportion = basis_val / total_basis_in_block
-                                 distributed_value = (current_val_dec * proportion).quantize(dist_precision, rounding=decimal.ROUND_HALF_UP)
+                                 distributed_value = quantize_decimal(current_val_dec * proportion, places=col_places)
                                  processed_col_values[k] = distributed_value
                                  distributed_sum_check += distributed_value
                              
                              last_idx = indices_with_valid_basis[-1]
-                             remainder = current_val_dec - distributed_sum_check
-                             processed_col_values[last_idx] = remainder.quantize(dist_precision, rounding=decimal.ROUND_HALF_UP)
+                             remainder = quantize_decimal(current_val_dec - distributed_sum_check, places=col_places)
+                             processed_col_values[last_idx] = remainder
                              distributed_sum_check += processed_col_values[last_idx]
 
                          for k in block_indices:

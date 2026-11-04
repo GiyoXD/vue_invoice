@@ -9,8 +9,8 @@ from typing import Dict, List, Any, Optional, Tuple, Union, Sequence
 
 from .serializer import Serializer
 from .. import config as cfg
-from ..data_processor import build_single_table, calculate_all_footers
-from core.models import InvoiceDocument, InvoiceMetadata, InvoiceRow, SingleTable
+from ..data_processor import build_aggregations, calculate_all_footers, normalize_table_types
+from core.models import Aggregations, DEFAULT_CUSTOMER_DECIMALS, InvoiceDocument, InvoiceMetadata, InvoiceRow
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +64,14 @@ def export_invoice_data(
         for table in processed_tables
     ]
 
-    base_rows = [r for table in parsed_tables for r in table]
-    decimals = customer_decimals or {}
+    decimals = {**DEFAULT_CUSTOMER_DECIMALS, **(customer_decimals or {})}
+    for table in parsed_tables:
+        normalize_table_types(table, decimals_map=decimals)
+    detail_rows = [r for table in parsed_tables for r in table]
 
-    # 2. Precompute single_table and footers explicitly
-    single_table = build_single_table(
-        data=base_rows,
+    # 2. Precompute aggregations and footers explicitly
+    aggregations = build_aggregations(
+        data=detail_rows,
         decimals_map=decimals,
         chunk_size=cfg.DAF_CHUNK_SIZE,
         item_separator=cfg.DAF_INTRA_CHUNK_SEPARATOR,
@@ -82,8 +84,8 @@ def export_invoice_data(
 
     doc = InvoiceDocument(
         metadata=metadata,
-        tables=parsed_tables,
-        single_table=SingleTable.model_validate(single_table),
+        detail_tables=parsed_tables,
+        aggregations=Aggregations.model_validate(aggregations),
         footer_data=footer_data,
         price_adjustment=[],
         customer_decimals=decimals,

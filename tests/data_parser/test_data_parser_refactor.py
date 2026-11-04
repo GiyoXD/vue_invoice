@@ -898,7 +898,7 @@ class TestAggregationEntryPoints(unittest.TestCase):
         self.assertEqual(direct_neg[0]["col_po"], "PO1/PO2\nPO3")
 
     def test_standard_aggregation_deferred_finalization(self):
-        from core.data_parser.data_processor.single_table import finalize_standard_aggregation
+        from core.data_parser.data_processor.aggregations import finalize_standard_aggregation
 
         table1 = [
             {
@@ -932,7 +932,7 @@ class TestAggregationEntryPoints(unittest.TestCase):
 
     def test_item_merged_aggregation_negative_sf_returns(self):
         try:
-            from core.data_parser.data_processor.single_table import finalize_item_merged_aggregation
+            from core.data_parser.data_processor.aggregations import finalize_item_merged_aggregation
         except ImportError:
             finalize_item_merged_aggregation = None
 

@@ -20,10 +20,10 @@ def get_data_source_for_type(
     if not invoice_data:
         return {}
 
-    st = invoice_data.single_table
+    st = invoice_data.aggregations
     match data_source_type:
-        case 'processed_tables_multi' | 'processed_tables' | 'detail_packing_list':
-            return invoice_data.tables
+        case 'detail_tables' | 'processed_tables_multi' | 'processed_tables' | 'detail_packing_list':
+            return invoice_data.detail_tables
         case 'summary_packing_list' | 'manifest_by_pallet_per_po' | 'per_po':
             return st.manifest_by_pallet_per_po
         case 'daf' | 'aggregation_DAF' | 'aggregation_daf':

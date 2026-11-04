@@ -59,8 +59,8 @@ class ShipmentService:
                     with open(f, "r", encoding="utf-8") as json_file:
                         data = json.load(json_file)
                         item_count = 0
-                        if "multi_table" in data and data["multi_table"]:
-                            item_count = sum(len(table) for table in data["multi_table"] if isinstance(table, list))
+                        tables = data.get("detail_tables") or []
+                        item_count = sum(len(table) for table in tables if isinstance(table, list))
 
                         history.append({
                             "filename": f.name,

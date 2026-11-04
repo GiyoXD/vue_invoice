@@ -1,7 +1,8 @@
 import logging
 import decimal
 from typing import List, Dict, Any, Optional, Tuple, cast
-from .aggregations import quantize_record
+from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
+from core.utils.normalization import quantize_decimal
 from .reducers import decimal_sum_reducer
 from .schema import (
     DAFCompoundingResult,
@@ -102,7 +103,6 @@ def perform_DAF_compounding(
     if not data:
         logging.warning(f"{prefix} Input data list is empty. Returning default empty DAF groups.")
         empty = _create_empty_row()
-        quantize_record(cast(Dict[str, Any], empty), decimals_map)
         return [empty]
 
     # Business Note: When descriptions exist (has_desc is True), PO chunking is
@@ -114,6 +114,8 @@ def perform_DAF_compounding(
         "col_po": MISSING_PO_SENTINEL,
         "col_item": MISSING_ITEM_SENTINEL,
     }
+
+    eff_decimals = {**DEFAULT_CUSTOMER_DECIMALS, **(decimals_map or {})}
 
     results: FinalDAFResultType = []
     for mat_type, g_rows in buckets:
@@ -134,9 +136,10 @@ def perform_DAF_compounding(
             res_dict["col_desc"] = format_chunks(descs, 1, "", "\n")
 
         for col in DAF_SUM_COLUMNS:
-            res_dict[col] = decimal_sum_reducer([r.get(col) for r in g_rows])
+            summed = decimal_sum_reducer([r.get(col) for r in g_rows])
+            places = eff_decimals.get(col, 2)
+            res_dict[col] = quantize_decimal(summed, places=places)
 
-        quantize_record(res_dict, decimals_map)
         results.append(res)
 
     logging.info(f"{prefix} DAF Compounding complete ({len(results)} chunks created).")

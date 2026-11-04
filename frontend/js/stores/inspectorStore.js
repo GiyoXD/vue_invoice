@@ -68,7 +68,7 @@ export const useInspectorStore = defineStore('inspector', () => {
             }
         }
 
-        const mainItems = (data.multi_table || []).flat();
+        const mainItems = (data.detail_tables || []).flat();
         items = items.concat(mainItems);
 
         return items;
@@ -95,7 +95,7 @@ export const useInspectorStore = defineStore('inspector', () => {
             pallets = items.filter(it => !it.is_adjustment && extractDimsFromItem(it) !== null).length || items.filter(it => !it.is_adjustment).length;
         }
 
-        const rawItems = (data?.multi_table || []).flat();
+        const rawItems = (data?.detail_tables || []).flat();
         const rawSum = rawItems.reduce((acc, it) => acc + (Number(it.col_amount) || 0), 0);
         const gtAmount = Number(gt.col_amount || 0);
 
@@ -197,7 +197,7 @@ export const useInspectorStore = defineStore('inspector', () => {
             let isWide = desc.includes('LEATHER') || file.includes('JF') || file.includes('JLFTLT');
 
             if (!isWide) {
-                const items = (newData.multi_table || []).flat();
+                const items = (newData.detail_tables || []).flat();
                 if (detectWideCargoFromItems(items)) {
                     isWide = true;
                 }

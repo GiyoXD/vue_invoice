@@ -153,7 +153,7 @@ export const useGeneratorStore = defineStore('generator', () => {
         if (!data) return null;
         
         const allItems = [
-            ...(data.multi_table || []).flat(),
+            ...(data.detail_tables || []).flat(),
             ...(data.database_export?.packing_list_items || [])
         ];
 
@@ -187,7 +187,7 @@ export const useGeneratorStore = defineStore('generator', () => {
         let pallets = summaryStats.value?.total_pallets || 0;
         
         const allItems = [
-            ...(validationData.value?.multi_table || []).flat(),
+            ...(validationData.value?.detail_tables || []).flat(),
             ...(validationData.value?.database_export?.packing_list_items || [])
         ];
         
@@ -261,7 +261,7 @@ export const useGeneratorStore = defineStore('generator', () => {
         if (newData) {
             const file = String(identifier.value || '').toUpperCase();
             let isWide = file.includes('JF') || file.includes('JLFTLT');
-            const items = (newData.multi_table || []).flat();
+            const items = (newData.detail_tables || []).flat();
             
             if (!isWide) {
                 for (const item of items) {

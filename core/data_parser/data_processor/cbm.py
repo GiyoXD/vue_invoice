@@ -4,18 +4,6 @@ import re
 from typing import Dict, List, Any, Optional, Tuple
 from ..util.converters import DataConverter
 
-# Define precision specifically for CBM results
-CBM_DECIMAL_PLACES = decimal.Decimal('0.01')
-
-def _quantize_cbm(d: Optional[decimal.Decimal]) -> Optional[decimal.Decimal]:
-    if d is None or d.is_nan() or d.is_infinite():
-        return None
-    try:
-        return d.quantize(CBM_DECIMAL_PLACES, rounding=decimal.ROUND_HALF_UP)
-    except (decimal.InvalidOperation, decimal.OverflowError):
-        return None
-
-
 def _calculate_single_cbm(cbm_value: Any, row_index: int) -> Optional[decimal.Decimal]:
     """
     Parses a CBM string (e.g., "L*W*H" or "LxWxH") and calculates the volume.
@@ -28,8 +16,8 @@ def _calculate_single_cbm(cbm_value: Any, row_index: int) -> Optional[decimal.De
 
     if isinstance(cbm_value, (int, float, decimal.Decimal)):
         calculated = DataConverter.convert_to_decimal(cbm_value, log_context)
-        if calculated is not None:
-            return _quantize_cbm(calculated)
+        if calculated is not None and not calculated.is_nan() and not calculated.is_infinite():
+            return calculated
         else:
             logging.warning(f"{prefix} Failed to convert pre-numeric CBM value {cbm_value} to Decimal. {log_context}")
             return None
@@ -50,13 +38,15 @@ def _calculate_single_cbm(cbm_value: Any, row_index: int) -> Optional[decimal.De
         if valid_dims:
             try:
                 prod = dims[0] * dims[1] * dims[2]
-                return _quantize_cbm(prod)
+                if prod.is_nan() or prod.is_infinite():
+                    return None
+                return prod
             except (decimal.InvalidOperation, decimal.OverflowError):
                 return None
     # If not 3 parts or dims invalid, attempt single numeric decimal conversion
     dec_val = DataConverter.convert_to_decimal(cbm_str, log_context)
-    if dec_val is not None:
-        return _quantize_cbm(dec_val)
+    if dec_val is not None and not dec_val.is_nan() and not dec_val.is_infinite():
+        return dec_val
     return None
 
 

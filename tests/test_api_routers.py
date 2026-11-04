@@ -308,7 +308,7 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(client, tmp_path,
             "customer": "TEST",
             "invoice_no": "INV-001"
         },
-        "multi_table": [
+        "detail_tables": [
             [
                 {
                     "col_po": "PO-001",
@@ -320,7 +320,7 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(client, tmp_path,
                 }
             ]
         ],
-        "single_table": {
+        "aggregations": {
             "standard": [
                 {
                     "col_po": "PO-001",
@@ -430,7 +430,7 @@ def test_api_generate_with_structured_targets(client, tmp_path, monkeypatch):
             "customer": "TEST",
             "invoice_no": "INV-001"
         },
-        "multi_table": [
+        "detail_tables": [
             [
                 {
                     "col_po": "PO-001",
@@ -442,7 +442,7 @@ def test_api_generate_with_structured_targets(client, tmp_path, monkeypatch):
                 }
             ]
         ],
-        "single_table": {
+        "aggregations": {
             "standard": [
                 {
                     "col_po": "PO-001",
@@ -512,7 +512,7 @@ def test_adjustment_service_net_weight_pricing():
     meta = InvoiceMetadata(filename="test.xlsx")
     r1 = InvoiceRow(col_po="PO-1", col_item="ITM-1", col_net="10.5")
     r2 = InvoiceRow(col_po="PO-1", col_item="ITM-2", col_net="0")
-    doc = InvoiceDocument(metadata=meta, tables=[[r1, r2]])
+    doc = InvoiceDocument(metadata=meta, detail_tables=[[r1, r2]])
 
     AdjustmentService.apply_net_weight_pricing(doc, global_unit_price=2.0)
 
@@ -531,8 +531,8 @@ def test_adjustment_service_price_adjustments():
     meta = InvoiceMetadata(filename="test.xlsx")
     doc = InvoiceDocument(
         metadata=meta,
-        tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_amount="100")]],
-        single_table={
+        detail_tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_amount="100")]],
+        aggregations={
             "standard": [
                 {"col_po": "PO-1", "col_amount": "40.0", "col_qty_sf": "4.0", "col_unit_price": "10.0"},
                 {"col_po": "PO-1", "col_amount": "60.0", "col_qty_sf": "6.0", "col_unit_price": "10.0"},
@@ -550,7 +550,7 @@ def test_adjustment_service_price_adjustments():
     assert float(doc.footer_data.grand_total.col_amount) == 90.0
     assert float(doc.footer_data.table_totals[0].col_amount) == 90.0
 
-    st = doc.single_table.standard
+    st = doc.aggregations.standard
     assert float(st[0]["col_amount"]) == 36.0
     assert float(st[1]["col_amount"]) == 54.0
     assert float(st[0]["col_unit_price"]) == 9.0
@@ -565,8 +565,8 @@ def test_adjustment_service_respects_customer_decimals():
     meta = InvoiceMetadata(filename="test.xlsx")
     doc = InvoiceDocument(
         metadata=meta,
-        tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_net="10.1234")]],
-        single_table={
+        detail_tables=[[InvoiceRow(col_po="PO-1", col_item="ITM-1", col_net="10.1234")]],
+        aggregations={
             "standard": [
                 {"col_po": "PO-1", "col_amount": "33.333", "col_qty_sf": "7.0", "col_unit_price": "4.761857"},
                 {"col_po": "PO-1", "col_amount": "66.667", "col_qty_sf": "14.0", "col_unit_price": "4.761928"},
@@ -581,14 +581,14 @@ def test_adjustment_service_respects_customer_decimals():
 
     # 1. Net weight pricing with 3 decimals
     AdjustmentService.apply_net_weight_pricing(doc, global_unit_price=2.5)
-    row = doc.tables[0][0]
+    row = doc.detail_tables[0][0]
     # 10.1234 * 2.5 = 25.3085 -> round to 3 decimals = 25.309
     assert row.col_amount == decimal.Decimal("25.309")
 
     # 2. Price adjustments with 3 amount decimals and 6 unit price decimals
     AdjustmentService.apply_price_adjustments(doc, [["Discount", -10.0]])
     assert float(doc.footer_data.grand_total.col_amount) == 90.0
-    st = doc.single_table.standard
+    st = doc.aggregations.standard
     # Total distributed: -10.0 across 33.333 and 66.667
     # Row 0: share = -3.333 -> new_amt = 30.0
     # Row 1: share = -6.667 -> new_amt = 60.0

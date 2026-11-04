@@ -12,10 +12,10 @@ from core.orchestrator import Orchestrator
 from core.invoice_generator.resolvers import InvoiceAssetResolver
 from core.services import AdjustmentService
 from core.data_parser.data_processor import (
-    build_single_table,
+    build_aggregations,
     calculate_all_footers,
 )
-from core.models import InvoiceDocument, InvoiceInfo, SingleTable
+from core.models import Aggregations, InvoiceDocument, InvoiceInfo
 from core.data_parser.util.serializer import Serializer
 
 router = APIRouter(prefix="/api", tags=["generate"])
@@ -95,16 +95,16 @@ def generate_invoice(request: GenerateRequest):
             if request.global_unit_price is not None:
                 AdjustmentService.apply_net_weight_pricing(doc, request.global_unit_price)
 
-        # Always rebuild fresh single_table and footers from base_rows to prevent adjustment stacking
-        doc.single_table = SingleTable.model_validate(build_single_table(
-            data=doc.base_rows,
+        # Always rebuild fresh aggregations and footers from detail_rows to prevent adjustment stacking
+        doc.aggregations = Aggregations.model_validate(build_aggregations(
+            data=doc.detail_rows,
             decimals_map=doc.customer_decimals,
             chunk_size=doc.metadata.DAF_chunk_size,
             item_separator=doc.metadata.DAF_intra_separator,
             line_separator=doc.metadata.DAF_inter_separator,
         ))
         doc.footer_data = calculate_all_footers(
-            processed_tables=doc.tables,
+            processed_tables=doc.detail_tables,
             decimals_map=doc.customer_decimals,
         )
         doc.price_adjustment = []

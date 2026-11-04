@@ -1,8 +1,9 @@
 import logging
+from decimal import Decimal
 from typing import Any
 from core.models.invoice_document import FooterData
 from core.models.invoice_row import InvoiceRow
-from .single_table import (
+from .aggregations import (
     calculate_leather_summary,
     calculate_footer_totals,
 )
@@ -31,7 +32,7 @@ def calculate_all_footers(
     leather_records: list[dict[str, Any]] = []
     for l_type, l_data in raw_leather_summary.items():
         pallet_count = l_data.get('col_pallet_count') or 0
-        qty_sf = l_data.get('col_qty_sf') or 0.0
+        qty_sf = l_data.get('col_qty_sf') or Decimal(0)
         p_cnt = int(pallet_count)
         if p_cnt == 0 and qty_sf == 0:
             continue
@@ -41,10 +42,10 @@ def calculate_all_footers(
             "col_pallet_count": p_cnt,
             "multiple": "S" if p_cnt != 1 else "",
             "col_qty_pcs": int(l_data.get('col_qty_pcs') or 0),
-            "col_qty_sf": float(qty_sf),
-            "col_net": float(l_data.get('col_net') or 0.0),
-            "col_gross": float(l_data.get('col_gross') or 0.0),
-            "col_cbm": float(l_data.get('col_cbm') or 0.0),
+            "col_qty_sf": l_data.get('col_qty_sf') or Decimal(0),
+            "col_net": l_data.get('col_net') or Decimal(0),
+            "col_gross": l_data.get('col_gross') or Decimal(0),
+            "col_cbm": l_data.get('col_cbm') or Decimal(0),
         }
         leather_records.append(record)
     logger.debug(f"Leather Summary: {leather_records}")

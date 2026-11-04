@@ -1,10 +1,10 @@
 import logging
 import decimal
 from typing import List, Dict, Any, Tuple, Optional, Callable
-from .engine import Aggregator, coerce_input_row
+from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
+from .engine import Aggregator
 from .schema import (
     COLUMN_REDUCERS,
-    DECIMAL_COLUMNS,
     INTEGER_COLUMNS,
     LEATHER_SUMMARY_COLUMNS,
     LEATHER_TYPES,
@@ -15,7 +15,6 @@ from .schema import (
 )
 
 __all__ = [
-    "quantize_record",
     "finalize_standard_aggregation",
     "finalize_item_merged_aggregation",
     "aggregate_standard_by_po_item_price",
@@ -25,35 +24,6 @@ __all__ = [
     "aggregate_per_po_with_pallets",
     "execute_strategy",
 ]
-
-
-def quantize_record(data_dict: Dict[str, Any], decimals_map: Optional[Dict[str, int]] = None) -> None:
-    """
-    Quantizes any Decimal field in data_dict in place using ROUND_HALF_UP.
-    Decimals are rounded according to decimals_map (defaults to 2 for any unspecified column).
-    """
-    if decimals_map is None:
-        decimals_map = {}
-    for col_id in DECIMAL_COLUMNS:
-        val = data_dict.get(col_id)
-        if val is not None:
-            try:
-                if not isinstance(val, decimal.Decimal):
-                    clean_s = str(val).replace(",", "").strip()
-                    if not clean_s:
-                        continue
-                    val = decimal.Decimal(clean_s)
-                if val.is_nan() or val.is_infinite():
-                    continue
-                dec_places = decimals_map.get(col_id) if decimals_map else None
-                if dec_places is None:
-                    dec_places = 4 if col_id == "col_unit_price" else 2
-                data_dict[col_id] = val.quantize(
-                    decimal.Decimal(10) ** -dec_places,
-                    rounding=decimal.ROUND_HALF_UP
-                )
-            except Exception:
-                pass
 
 
 def _extract_po_item_key(
@@ -88,30 +58,7 @@ def finalize_standard_aggregation(
     global_aggregation_map: Dict[Tuple[Any, Any, Any, Optional[str]], Dict[str, Any]],
     decimals_map: Optional[Dict[str, int]] = None,
 ) -> Dict[Tuple[Any, Any, Any, Optional[str]], Dict[str, Any]]:
-    """
-    Finalizes standard aggregation by recalculating col_amount = sqft * price
-    when price_dec is not None, and quantizing records.
-    """
-    prefix = "[finalize_standard_aggregation]"
-    if decimals_map is None:
-        decimals_map = {"col_amount": 2, "col_qty_sf": 2, "col_net": 2, "col_cbm": 2}
-
-    for (po, item, price_dec, desc), val_dict in global_aggregation_map.items():
-        if price_dec is not None:
-            try:
-                price = price_dec if isinstance(price_dec, decimal.Decimal) else decimal.Decimal(str(price_dec).replace(",", "").strip())
-                sqft_val = val_dict.get('col_qty_sf')
-                if isinstance(sqft_val, decimal.Decimal):
-                    sqft = sqft_val
-                elif sqft_val is not None and str(sqft_val).strip() != "":
-                    sqft = decimal.Decimal(str(sqft_val).replace(",", "").strip())
-                else:
-                    sqft = decimal.Decimal(0)
-                val_dict['col_amount'] = sqft * price
-            except Exception as e:
-                logging.warning(f"{prefix} Failed to calculate amount for key ({po}, {item}, {price_dec}, {desc}): {e}")
-        quantize_record(val_dict, decimals_map)
-
+    """Finalizes standard aggregation."""
     return global_aggregation_map
 
 
@@ -130,7 +77,7 @@ def aggregate_standard_by_po_item_price(
     required_cols = STANDARD_REQUIRED_COLUMNS
 
     if decimals_map is None:
-        decimals_map = {"col_amount": 2, "col_qty_sf": 2, "col_net": 2, "col_cbm": 2}
+        decimals_map = DEFAULT_CUSTOMER_DECIMALS
 
     if not processed_data:
         logging.info(f"{prefix} No data rows found in this table. Global map unchanged.")
@@ -181,9 +128,6 @@ def aggregate_custom_by_po_item(
     )
     aggregator.aggregate(processed_data, global_custom_aggregation_map)
 
-    for val_dict in global_custom_aggregation_map.values():
-        quantize_record(val_dict, decimals_map)
-
     logging.debug(f"{prefix} Finished processing rows.")
     return global_custom_aggregation_map
 
@@ -196,6 +140,8 @@ def finalize_item_merged_aggregation(
     Finalizes item-merged aggregation by calculating unit price from amount and sqft,
     ensuring col_po is a string, and quantizing records.
     """
+    if decimals_map is None:
+        decimals_map = DEFAULT_CUSTOMER_DECIMALS
     for val_dict in global_item_aggregation_map.values():
         if 'col_po' not in val_dict or val_dict['col_po'] is None:
             val_dict['col_po'] = ""
@@ -208,7 +154,6 @@ def finalize_item_merged_aggregation(
                 val_dict['col_unit_price'] = decimal.Decimal(0)
         except Exception:
             val_dict['col_unit_price'] = decimal.Decimal(0)
-        quantize_record(val_dict, decimals_map)
     return global_item_aggregation_map
 
 
@@ -260,15 +205,10 @@ def calculate_leather_summary(
     }
 
     if not processed_data:
-        for l_data in summary.values():
-            quantize_record(l_data, decimals_map)
         return summary
 
     aggregator = Aggregator(key_selector=_leather_key_selector, reducers={c: COLUMN_REDUCERS[c] for c in leather_cols})
     aggregator.aggregate(processed_data, summary)
-
-    for l_data in summary.values():
-        quantize_record(l_data, decimals_map)
 
     return summary
 
@@ -288,9 +228,6 @@ def aggregate_per_po_with_pallets(
 
     aggregator = Aggregator(key_selector=_extract_po_item_key, reducers=COLUMN_REDUCERS)
     agg_map = aggregator.aggregate(processed_data)
-
-    for val in agg_map.values():
-        quantize_record(val, decimals_map)
 
     result = format_aggregation_as_list(agg_map)
     
@@ -318,7 +255,7 @@ def execute_strategy(
         - 'leather_summary': Leather summary by leather type (BUFFALO vs COW)
         - 'daf': DAF Compounding aggregation
     """
-    data = [coerce_input_row(r) for r in data if r]
+    data = [r for r in data if r]
     from .serializer import format_aggregation_as_list
 
     strategy_key = str(strategy).strip().lower()

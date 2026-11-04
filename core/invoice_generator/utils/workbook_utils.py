@@ -308,7 +308,7 @@ def build_output_filename(ctx):
 
     if not inv_no and ctx.invoice_data:
 
-        for row in ctx.invoice_data.base_rows:
+        for row in ctx.invoice_data.detail_rows:
             if row.col_inv_no:
                 inv_no = str(row.col_inv_no)
                 break
