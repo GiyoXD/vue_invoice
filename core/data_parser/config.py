@@ -1,9 +1,8 @@
-import json
-import os
-import re
 import logging
-from typing import Dict, Any, Optional
+import re
+import sys
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
 
 logger = logging.getLogger(__name__)
@@ -13,17 +12,15 @@ logger = logging.getLogger(__name__)
 INPUT_EXCEL_FILE = "JF.xlsx" # Or specific name for this format, e.g., "JF_Data_2024.xlsx"
 # Specify sheet name, or None to use the active sheet
 SHEET_NAME = "Invoice"
-# OUTPUT_PICKLE_FILE = "invoice_data.pkl" # Example for future use
 
 # --- Sheet Parsing Configuration ---
 # Row/Column range to search for the header
 # Adjusted to a more realistic range to improve performance and avoid matching stray text.
 HEADER_SEARCH_ROW_RANGE = (1, 50)
 HEADER_SEARCH_COL_RANGE = (1, 30) # Increased range slightly, adjust if many columns
-# A pattern (string or regex) to identify a cell within the header row.
-# Built dynamically from col_po keywords in TARGET_HEADERS_MAP after loading.
+# Static pattern to identify a cell within the header row.
 # PO column is the universal anchor — every table header has it.
-HEADER_IDENTIFICATION_PATTERN = r"(po)"  # Fallback; rebuilt by load_and_update_mappings()
+HEADER_IDENTIFICATION_PATTERN = r"(po)"
 
 
 EXPECTED_HEADER_DATA_TYPES = {
@@ -64,10 +61,11 @@ EXPECTED_HEADER_DATA_TYPES = {
 }
 
 # --- Column Mapping Configuration ---
-# TARGET_HEADERS_MAP is populated at import time by load_and_update_mappings()
-# which reads from mapping_config.json (the single source of truth).
+# TARGET_HEADERS_MAP is populated lazily by ensure_mappings_loaded() / load_and_update_mappings()
+# from the global mapping configuration in the database.
 # Editable via the TemplateExtractor UI → "Manage Global Mappings".
-TARGET_HEADERS_MAP = {}
+TARGET_HEADERS_MAP: Dict[str, List[str]] = {}
+_mappings_loaded: bool = False
 
 # --- Header Validation Configuration ---
 EXPECTED_HEADER_PATTERNS = {
@@ -146,16 +144,19 @@ CUSTOM_AGGREGATION_WORKBOOK_PREFIXES = () # Renamed Variable
 
 # --- Dynamic Loading from JSON Config ---
 
-def load_and_update_mappings():
-    """
-    Loads header mappings from the JSON config file and updates the
-    TARGET_HEADERS_MAP dictionary. This makes the configuration dynamic.
+def ensure_mappings_loaded() -> None:
+    """Load header mappings from the database once on first use."""
+    if not _mappings_loaded:
+        load_and_update_mappings()
 
-    Reads from two sections of mapping_config.json:
-    - 'header_text_mappings': explicit text → col_id overrides (e.g. template headers)
+
+def load_and_update_mappings() -> None:
     """
+    Loads header mappings from the database and updates the
+    TARGET_HEADERS_MAP dictionary in-place.
+    """
+    global _mappings_loaded
     try:
-        TARGET_HEADERS_MAP.clear()
         from core.database.db_manager import get_global_mapping_config
         data = get_global_mapping_config()
 
@@ -163,6 +164,8 @@ def load_and_update_mappings():
         raw_htm = data.get('header_text_mappings', {})
         if isinstance(raw_htm, dict) and "mappings" in raw_htm and isinstance(raw_htm["mappings"], dict) and "col_id" not in raw_htm["mappings"]:
             raise ValueError("Legacy nested 'mappings' in header_text_mappings. Fail fast: payload must be flat {header: col_id}.")
+
+        TARGET_HEADERS_MAP.clear()
         mappings = raw_htm if isinstance(raw_htm, dict) else {}
         for header, canonical in mappings.items():
             target_canonical = canonical.get("col_id") if isinstance(canonical, dict) else canonical
@@ -206,48 +209,57 @@ def load_and_update_mappings():
                 if kw not in TARGET_HEADERS_MAP[col_id]:
                     TARGET_HEADERS_MAP[col_id].append(kw)
 
-        # --- Rebuild HEADER_IDENTIFICATION_PATTERN from core anchor keywords ---
-        # We combine keywords from multiple essential columns to guarantee we catch any header row.
-        global HEADER_IDENTIFICATION_PATTERN
-        anchor_cols = ['col_po', 'col_net', 'col_gross', 'col_pallet_count', 'col_qty_pcs', 'col_qty_sf', 'col_item']
-        all_keywords = []
-        
-        for col in anchor_cols:
-            all_keywords.extend(TARGET_HEADERS_MAP.get(col, []))
-            
-        # Remove duplicates, escape regex special chars, and build pattern
-        unique_keywords = list(set(all_keywords))
-        # Filter out empty strings just in case
-        unique_keywords = [kw for kw in unique_keywords if kw.strip()]
-        escaped = [r"\b" + re.escape(kw) + r"\b" for kw in unique_keywords]
-        
-        # If we found keywords, build the pattern; otherwise fallback
-        if escaped:
-            HEADER_IDENTIFICATION_PATTERN = r"(" + "|".join(escaped) + r")"
+        _mappings_loaded = True
 
-        # Call sheet_parser.refresh_alias_lookup() if available
-        try:
-            import sys
-            if 'core.data_parser.sheet_parser' in sys.modules:
-                sp = sys.modules['core.data_parser.sheet_parser']
-                if hasattr(sp, 'refresh_alias_lookup'):
-                    sp.refresh_alias_lookup()
-            else:
-                from core.data_parser import sheet_parser
-                if hasattr(sheet_parser, 'refresh_alias_lookup'):
-                    sheet_parser.refresh_alias_lookup()
-        except Exception:
-            pass
-
+        if "core.data_parser.sheet_parser" in sys.modules:
+            sys.modules["core.data_parser.sheet_parser"].refresh_alias_lookup()
     except ValueError:
         raise
-    except json.JSONDecodeError:
-        print("Warning: Could not decode mapping_config.json. Check for syntax errors. Using default TARGET_HEADERS_MAP.")
     except Exception as e:
-        print(f"An unexpected error occurred while loading mapping_config.json: {e}")
+        logger.error(f"An unexpected error occurred while loading header mappings: {e}", exc_info=True)
+        raise
 
-# Immediately call the function to update the map when this module is imported
-load_and_update_mappings()
+
+def _extract_decimals_from_config(
+    config_data: Dict[str, Any],
+    defaults: Dict[str, int],
+) -> Dict[str, int]:
+    """Extract column decimal precision overrides from blueprint config data."""
+    from core.invoice_generator.utils.formula_formatter import extract_decimal_places
+
+    decimals_result = dict(defaults)
+
+    meta = config_data.get("_meta")
+    meta_decimals = meta.get("decimals") if isinstance(meta, dict) else None
+    if isinstance(meta_decimals, dict) and meta_decimals:
+        for col_id, val in meta_decimals.items():
+            if isinstance(val, int) and not isinstance(val, bool):
+                decimals_result[col_id] = val
+            elif isinstance(val, (float, str)) and str(val).isdigit():
+                decimals_result[col_id] = int(val)
+        return decimals_result
+
+    styling_bundle = config_data.get("styling_bundle")
+    if not isinstance(styling_bundle, dict):
+        return decimals_result
+
+    for sheet_name, sheet_cfg in styling_bundle.items():
+        if sheet_name.startswith("_") or sheet_name == "defaults" or not isinstance(sheet_cfg, dict):
+            continue
+        columns = sheet_cfg.get("columns")
+        if not isinstance(columns, dict):
+            continue
+        for col_id, col_props in columns.items():
+            if not isinstance(col_props, dict):
+                continue
+            fmt = col_props.get("format")
+            if not fmt:
+                continue
+            dec = extract_decimal_places(fmt)
+            if dec is not None:
+                decimals_result[col_id] = dec
+
+    return decimals_result
 
 
 def resolve_customer_decimals(input_filename: Optional[str]) -> Dict[str, int]:
@@ -265,87 +277,46 @@ def resolve_customer_decimals(input_filename: Optional[str]) -> Dict[str, int]:
         logger.debug("No input_filename provided for decimal resolution. Using fallback defaults.")
         return fallback
 
+    stem = Path(input_filename).stem
+
+    # Check for variant locale suffixes
+    locale = "KH"
+    for suffix in ("_KH", "_VN"):
+        if suffix in stem.upper():
+            locale = suffix.lstrip('_')
+            break
+
+    clean_stem = re.sub(r'(_KH|_VN)$', '', stem, flags=re.IGNORECASE)
+    match = re.match(r'^([a-zA-Z\-_]+)', clean_stem)
+    prefix = match.group(1).rstrip('-_') if match else None
+
+    if not prefix:
+        logger.debug(f"Could not extract customer prefix from filename '{input_filename}'. Using fallback decimals.")
+        return fallback
+
+    from core.database.db_manager import SessionLocal
+    from core.database.repositories import BlueprintRepository
+
+    db = SessionLocal()
+    config_data: Optional[Dict[str, Any]] = None
     try:
-        stem = Path(input_filename).stem
+        repo = BlueprintRepository(db)
+        row = repo.get_blueprint(prefix, locale)
+        if not row and locale != "KH":
+            row = repo.get_blueprint(prefix, "KH")
+        if not row:
+            variants = repo.get_customer_variants(prefix)
+            if variants:
+                row = variants[0]
+        if row and row.config_json:
+            config_data = row.config_json
+    finally:
+        db.close()
 
-        # Check for variant locale suffixes
-        locale = "KH"
-        for suffix in ["_KH", "_VN"]:
-            if suffix in stem.upper():
-                locale = suffix.lstrip('_')
-                break
+    if not config_data:
+        logger.debug(f"No blueprint config found in database for customer prefix '{prefix}'. Using fallback decimals.")
+        return fallback
 
-        clean_stem = re.sub(r'(_KH|_VN)$', '', stem, flags=re.IGNORECASE)
-        match = re.match(r'^([a-zA-Z\-_]+)', clean_stem)
-        prefix = match.group(1).rstrip('-_') if match else None
-
-        if not prefix:
-            logger.debug(f"Could not extract customer prefix from filename '{input_filename}'. Using fallback decimals.")
-            return fallback
-
-        from core.database.db_manager import SessionLocal
-        from core.database.repositories import BlueprintRepository
-        from core.invoice_generator.utils.formula_formatter import extract_decimal_places
-
-        db = SessionLocal()
-        config_data = None
-        try:
-            repo = BlueprintRepository(db)
-            row = repo.get_blueprint(prefix, locale)
-            if not row and locale != "KH":
-                row = repo.get_blueprint(prefix, "KH")
-            if not row:
-                variants = repo.get_customer_variants(prefix)
-                if variants:
-                    row = variants[0]
-            if row and row.config_json:
-                config_data = row.config_json
-        finally:
-            db.close()
-
-        if not config_data:
-            logger.debug(f"No blueprint config found in database for customer prefix '{prefix}'. Using fallback decimals.")
-            return fallback
-
-        decimals_result = dict(fallback)
-
-        # 1. Check _meta.decimals
-        meta_decimals = config_data.get("_meta", {}).get("decimals")
-        if isinstance(meta_decimals, dict) and meta_decimals:
-            for k, v in meta_decimals.items():
-                if isinstance(v, int):
-                    decimals_result[k] = v
-                elif isinstance(v, (float, str)) and str(v).isdigit():
-                    decimals_result[k] = int(v)
-            logger.debug(f"Resolved customer decimals from _meta.decimals for '{prefix}': {decimals_result}")
-            return decimals_result
-
-        # 2. Check styling_bundle
-        styling_bundle = config_data.get("styling_bundle", {})
-        extracted_any = False
-        if isinstance(styling_bundle, dict):
-            for sheet_name, sheet_cfg in styling_bundle.items():
-                if sheet_name.startswith("_") or sheet_name == "defaults":
-                    continue
-                if isinstance(sheet_cfg, dict):
-                    columns = sheet_cfg.get("columns", {})
-                    if isinstance(columns, dict):
-                        for col_id, col_props in columns.items():
-                            if isinstance(col_props, dict):
-                                fmt = col_props.get("format")
-                                if fmt:
-                                    dec = extract_decimal_places(fmt)
-                                    if dec is not None:
-                                        decimals_result[col_id] = dec
-                                        extracted_any = True
-
-        if extracted_any:
-            logger.debug(f"Resolved customer decimals from styling_bundle for '{prefix}': {decimals_result}")
-        else:
-            logger.debug(f"No decimal formats found in styling_bundle for '{prefix}'. Using fallback defaults.")
-
-        return decimals_result
-
-    except Exception as e:
-        logger.warning(f"Error resolving customer decimals for '{input_filename}': {e}")
-        return fallback
+    decimals_result = _extract_decimals_from_config(config_data, fallback)
+    logger.debug(f"Resolved customer decimals for '{prefix}': {decimals_result}")
+    return decimals_result

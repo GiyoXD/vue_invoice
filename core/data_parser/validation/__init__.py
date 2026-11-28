@@ -1,4 +1,3 @@
-import logging
 from .exceptions import DataValidationError
 from .dispatcher import validate_data
 from .presence import (
@@ -23,5 +22,3 @@ __all__ = [
     "validate_distribution_basis",
     "verify_pallet_integrity",
 ]
-
-logging.info("[validation] Package loaded with modular validation routines.")

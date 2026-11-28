@@ -1,9 +1,7 @@
 import decimal
-from typing import Any
+from typing import Optional, Union
 from ..config import HEADER_SEARCH_COL_RANGE
-
-# Set precision for Decimal calculations (consistent with data_processor)
-decimal.getcontext().prec = 28
+from ..data_processor.cbm import parse_cbm_formula
 
 
 def _find_first_data_row(sheet, header_row: int, max_scan: int = 10) -> int:
@@ -20,21 +18,19 @@ def _find_first_data_row(sheet, header_row: int, max_scan: int = 10) -> int:
     return header_row + 1
 
 
-def _is_valid_cell_value(val: Any, is_numeric: bool = False) -> bool:
-    """Checks if a cell value is present and non-zero (if numeric)."""
+def _is_valid_cell_value(
+    val: Optional[Union[decimal.Decimal, int, str]],
+    is_numeric: bool = False,
+) -> bool:
+    """Check if a typed RawInvoiceRow field is present and non-zero when numeric."""
     if val is None:
         return False
-    val_str = str(val).strip()
-    if not val_str:
+    if isinstance(val, (decimal.Decimal, int)):
+        return val != 0 if is_numeric else True
+    stripped = val.strip()
+    if not stripped:
         return False
     if not is_numeric:
         return True
-    try:
-        return decimal.Decimal(val_str.replace(',', '')) != 0
-    except (decimal.InvalidOperation, ValueError, TypeError):
-        try:
-            from ..data_processor.cbm import _calculate_single_cbm
-            cbm_val = _calculate_single_cbm(val_str, 0)
-            return cbm_val is not None and cbm_val != 0
-        except Exception:
-            return False
+    cbm_val, _ = parse_cbm_formula(stripped)
+    return cbm_val is not None and cbm_val != 0

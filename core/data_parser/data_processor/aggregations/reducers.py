@@ -1,5 +1,5 @@
 import decimal
-from typing import List, Any
+from typing import List, Any, Optional, Sequence
 
 __all__ = [
     "int_sum_reducer",
@@ -24,21 +24,9 @@ def first_value_reducer(values: List[Any]) -> Any:
     return None
 
 
-def decimal_sum_reducer(values: List[Any]) -> decimal.Decimal:
-    """Sums numeric values as Decimal."""
-    total = decimal.Decimal(0)
-    for v in values:
-        if v is None or v is True or v is False:
-            continue
-        try:
-            total += v
-        except TypeError:
-            try:
-                clean_str = str(v).replace(",", "").strip()
-                total += decimal.Decimal(clean_str)
-            except (decimal.InvalidOperation, ValueError, TypeError):
-                pass
-    return total
+def decimal_sum_reducer(values: Sequence[Optional[decimal.Decimal]]) -> decimal.Decimal:
+    """Sum Decimal values, skipping None entries."""
+    return sum((v for v in values if v is not None), decimal.Decimal(0))
 
 
 def first_non_empty_reducer(values: List[Any]) -> str:

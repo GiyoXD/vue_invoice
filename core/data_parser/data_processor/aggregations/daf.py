@@ -1,8 +1,10 @@
 import logging
 import decimal
+from collections.abc import Sequence
 from typing import List, Dict, Any, Optional, Tuple, cast
 from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
 from core.utils.normalization import quantize_decimal
+from .engine import RowLike, get_row_value
 from .reducers import decimal_sum_reducer
 from .schema import (
     DAFCompoundingResult,
@@ -11,6 +13,8 @@ from .schema import (
     MISSING_PO_SENTINEL,
     MISSING_ITEM_SENTINEL,
 )
+
+logger = logging.getLogger(__name__)
 
 FinalDAFResultType = List[DAFCompoundingResult]
 
@@ -29,17 +33,17 @@ def format_chunks(items: List[str], size: int, item_sep: str, line_sep: str) -> 
 
 
 def _split_by_material(
-    data: List[Dict[str, Any]],
-) -> List[Tuple[str, List[Dict[str, Any]]]]:
-    buffalo_rows: List[Dict[str, Any]] = []
-    normal_rows: List[Dict[str, Any]] = []
+    data: Sequence[RowLike],
+) -> List[Tuple[str, List[RowLike]]]:
+    buffalo_rows: List[RowLike] = []
+    normal_rows: List[RowLike] = []
     for r in data:
-        if "BUFFALO" in str(r.get("col_desc") or "").upper():
+        if "BUFFALO" in str(get_row_value(r, "col_desc") or "").upper():
             buffalo_rows.append(r)
         else:
             normal_rows.append(r)
 
-    result: List[Tuple[str, List[Dict[str, Any]]]] = []
+    result: List[Tuple[str, List[RowLike]]] = []
     if buffalo_rows:
         result.append(("buffalo", buffalo_rows))
     if normal_rows:
@@ -48,18 +52,22 @@ def _split_by_material(
 
 
 def _split_by_po_chunks(
-    data: List[Dict[str, Any]],
-) -> List[Tuple[str, List[Dict[str, Any]]]]:
-    pos = sorted({(str(r.get("col_po")).strip() if r.get("col_po") is not None else "").strip() or MISSING_PO_SENTINEL for r in data})
+    data: Sequence[RowLike],
+) -> List[Tuple[str, List[RowLike]]]:
+    pos = sorted({
+        (str(get_row_value(r, "col_po")).strip() if get_row_value(r, "col_po") is not None else "") or MISSING_PO_SENTINEL
+        for r in data
+    })
     if len(pos) <= 7:
-        return [("po_chunk", data)]
+        return [("po_chunk", list(data))]
 
     mid = (len(pos) + 1) // 2
     first_half_pos = set(pos[:mid])
-    chunk_0: List[Dict[str, Any]] = []
-    chunk_1: List[Dict[str, Any]] = []
+    chunk_0: List[RowLike] = []
+    chunk_1: List[RowLike] = []
     for r in data:
-        po_key = (str(r.get("col_po")).strip() if r.get("col_po") is not None else "").strip() or MISSING_PO_SENTINEL
+        po_val = get_row_value(r, "col_po")
+        po_key = (str(po_val).strip() if po_val is not None else "") or MISSING_PO_SENTINEL
         if po_key in first_half_pos:
             chunk_0.append(r)
         else:
@@ -79,19 +87,15 @@ def _create_empty_row(material_type: str = "normal") -> DAFCompoundingResult:
 
 
 def perform_DAF_compounding(
-    data: List[Dict[str, Any]],
+    data: Sequence[RowLike],
     chunk_size: int = 2,
     item_separator: str = "/",
     line_separator: str = "\n",
     decimals_map: Optional[Dict[str, int]] = None,
 ) -> FinalDAFResultType:
     prefix = "[perform_DAF_compounding]"
-    logging.debug(f"{prefix} Starting DAF Compounding directly from row data.")
+    logger.debug(f"{prefix} Starting DAF Compounding directly from row data.")
 
-    try:
-        chunk_size = int(chunk_size)
-    except Exception:
-        chunk_size = 2
     if chunk_size <= 0:
         chunk_size = 2
 
@@ -101,13 +105,13 @@ def perform_DAF_compounding(
         line_separator = "\n"
 
     if not data:
-        logging.warning(f"{prefix} Input data list is empty. Returning default empty DAF groups.")
+        logger.warning(f"{prefix} Input data list is empty. Returning default empty DAF groups.")
         empty = _create_empty_row()
         return [empty]
 
     # Business Note: When descriptions exist (has_desc is True), PO chunking is
     # intentionally ignored by design. Output splits strictly by material (buffalo vs normal/cow).
-    has_desc = any(r.get("col_desc") and str(r.get("col_desc")).strip() for r in data)
+    has_desc = any(get_row_value(r, "col_desc") and str(get_row_value(r, "col_desc")).strip() for r in data)
     buckets = _split_by_material(data) if has_desc else _split_by_po_chunks(data)
 
     sentinel_map = {
@@ -128,19 +132,23 @@ def perform_DAF_compounding(
         for col in DAF_CHUNK_COLUMNS:
             sentinel = sentinel_map.get(col)
             exclusions = {"", sentinel} if sentinel else {""}
-            col_items = sorted({str(r.get(col)).strip() for r in g_rows if r.get(col) is not None and str(r.get(col)).strip() != ""} - exclusions)
+            col_items = sorted({
+                str(get_row_value(r, col)).strip()
+                for r in g_rows
+                if get_row_value(r, col) is not None and str(get_row_value(r, col)).strip() != ""
+            } - exclusions)
             res_dict[col] = format_chunks(col_items, chunk_size, item_separator, line_separator)
 
         if has_desc:
-            descs = sorted({str(r.get("col_desc") or "").strip() for r in g_rows} - {""})
+            descs = sorted({str(get_row_value(r, "col_desc") or "").strip() for r in g_rows} - {""})
             res_dict["col_desc"] = format_chunks(descs, 1, "", "\n")
 
         for col in DAF_SUM_COLUMNS:
-            summed = decimal_sum_reducer([r.get(col) for r in g_rows])
+            summed = decimal_sum_reducer([get_row_value(r, col) for r in g_rows])
             places = eff_decimals.get(col, 2)
             res_dict[col] = quantize_decimal(summed, places=places)
 
         results.append(res)
 
-    logging.info(f"{prefix} DAF Compounding complete ({len(results)} chunks created).")
+    logger.info(f"{prefix} DAF Compounding complete ({len(results)} chunks created).")
     return results

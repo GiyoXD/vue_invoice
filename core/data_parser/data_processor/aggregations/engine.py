@@ -1,5 +1,23 @@
 from collections import defaultdict
-from typing import List, Dict, Any, Optional
+from collections.abc import Mapping, Sequence
+from typing import List, Dict, Any, Optional, Union
+from core.models.invoice_row import InvoiceRow
+
+RowLike = Union[InvoiceRow, Mapping[str, Any]]
+
+
+def get_row_value(row: RowLike, col: str, default: Any = None) -> Any:
+    """Read a column value from either an InvoiceRow model or a summary dict."""
+    if isinstance(row, Mapping):
+        return row.get(col, default)
+    return getattr(row, col, default)
+
+
+def has_row_value(row: RowLike, col: str) -> bool:
+    """Return True when a column exists in a dict or is non-None on an InvoiceRow."""
+    if isinstance(row, Mapping):
+        return col in row
+    return getattr(row, col, None) is not None
 
 __all__ = ["Aggregator"]
 
@@ -15,7 +33,7 @@ class Aggregator:
 
     def aggregate(
         self,
-        rows: List[Dict[str, Any]],
+        rows: Sequence[RowLike],
         target_map: Optional[Dict[Any, Dict[str, Any]]] = None
     ) -> Dict[Any, Dict[str, Any]]:
         """
@@ -45,10 +63,14 @@ class Aggregator:
                 else:
                     try:
                         in_col, reducer_fn = reducer_config
-                    except Exception:
+                    except (TypeError, ValueError):
                         raise TypeError(f"Invalid reducer config for '{out_col}': {reducer_config}")
                 existing_val = target_map[key].get(out_col)
-                col_values = [row.get(in_col) for row in group if row.get(in_col) is not None]
+                col_values = [
+                    get_row_value(row, in_col)
+                    for row in group
+                    if get_row_value(row, in_col) is not None
+                ]
                 if not col_values and existing_val is None:
                     continue
                 if existing_val is not None:

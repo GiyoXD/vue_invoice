@@ -1,5 +1,5 @@
 import decimal
-from typing import Any, Callable, Dict, Tuple, TypedDict
+from typing import Any, Callable, Dict, Literal, Tuple, TypedDict
 
 from .reducers import (
     decimal_sum_reducer,
@@ -76,6 +76,9 @@ DEFAULT_COLUMN_REDUCERS = COLUMN_REDUCERS
 DAF_CHUNK_COLUMNS: Tuple[str, ...] = ("col_po", "col_item", "col_dc")
 DAF_SUM_COLUMNS: Tuple[str, ...] = ("col_qty_sf", "col_amount", "col_net")
 
+# Quantity column the invoice multiplies by unit price (Excel: {qty} * {col_unit_price}).
+PricingColumn = Literal["col_qty_sf", "col_net"]
+
 
 class DAFCompoundingResult(TypedDict):
     col_po: str
@@ -102,6 +105,7 @@ __all__ = [
     "LEATHER_TYPES",
     "MISSING_ITEM_SENTINEL",
     "MISSING_PO_SENTINEL",
+    "PricingColumn",
     "STANDARD_REQUIRED_COLUMNS",
     "TEXT_COLUMNS",
 ]

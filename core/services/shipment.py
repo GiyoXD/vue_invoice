@@ -27,7 +27,7 @@ class ShipmentService:
         return filename.strip()
 
     def get_history(self) -> List[dict]:
-        """Encapsulates the file scanning logic from run_log and temp_uploads_dir / 'processed'."""
+        """Encapsulates the file scanning logic from run_log and processed_dir."""
         history = []
 
         run_log_dir = sys_config.run_log_dir
@@ -49,7 +49,7 @@ class ShipmentService:
                     logger.debug(f"Failed to read run_log metadata {f.name}: {e}")
                     continue
 
-        processed_dir = sys_config.temp_uploads_dir / "processed"
+        processed_dir = sys_config.processed_dir
         if processed_dir.exists():
             for f in processed_dir.glob("*.json"):
                 try:
@@ -81,16 +81,16 @@ class ShipmentService:
     def get_history_item(self, filename: str, source: str = "run_log") -> dict:
         """
         Validates filename using _validate_filename.
-        If source == 'processed': reads from sys_config.temp_uploads_dir / 'processed' / filename.
+        If source == 'processed': reads from sys_config.processed_dir / filename.
         If source == 'accepted': fetches record from repository; if not record, raises LookupError('Database record not found'); returns record.data_payload.
-        Else: reads from sys_config.run_log_dir / filename (fallback to sys_config.temp_uploads_dir / 'processed' / filename).
+        Else: reads from sys_config.run_log_dir / filename (fallback to sys_config.processed_dir / filename).
         Raises FileNotFoundError if file doesn't exist.
         Returns loaded json data.
         """
         clean_filename = self._validate_filename(filename)
 
         if source == "processed":
-            file_path = sys_config.temp_uploads_dir / "processed" / clean_filename
+            file_path = sys_config.processed_dir / clean_filename
         elif source == "accepted":
             if self.repository is None:
                 raise RuntimeError("Database session required for accepted history items")
@@ -101,7 +101,7 @@ class ShipmentService:
         else:
             file_path = sys_config.run_log_dir / clean_filename
             if not file_path.exists():
-                fallback_path = sys_config.temp_uploads_dir / "processed" / clean_filename
+                fallback_path = sys_config.processed_dir / clean_filename
                 if fallback_path.exists():
                     file_path = fallback_path
 
@@ -121,7 +121,7 @@ class ShipmentService:
 
     def accept(self, filename: str) -> ProcessedData:
         """
-        Loads pending JSON from temp_uploads_dir / 'processed' / filename.
+        Loads pending JSON from processed_dir / filename.
         Raises FileNotFoundError if file does not exist.
         Parses JSON (letting JSONDecodeError or OSError bubble).
         Calls InvoiceRepository.accept_processed_invoice(filename, data).
@@ -131,7 +131,7 @@ class ShipmentService:
         clean_filename = self._validate_filename(filename)
         if self.repository is None:
             raise RuntimeError("Database session required to accept invoice")
-        pending_path = sys_config.temp_uploads_dir / "processed" / clean_filename
+        pending_path = sys_config.processed_dir / clean_filename
         if not pending_path.exists():
             raise FileNotFoundError(f"Pending file '{clean_filename}' not found")
 
@@ -158,7 +158,7 @@ class ShipmentService:
         clean_filename = self._validate_filename(filename)
         if self.repository is None:
             raise RuntimeError("Database session required to reject invoice")
-        pending_path = sys_config.temp_uploads_dir / "processed" / clean_filename
+        pending_path = sys_config.processed_dir / clean_filename
         if not pending_path.exists():
             raise FileNotFoundError(f"Pending file '{clean_filename}' not found")
 

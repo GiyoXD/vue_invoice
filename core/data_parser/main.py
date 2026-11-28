@@ -1,26 +1,22 @@
-# --- START OF FULL FILE: main.py ---
-# --- Fixed datetime JSON serialization ---
-
 import logging
-import decimal
 import os
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple, Union
-import time # Added for timing operations
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-# --- Loop Profiler (non-invasive measurement) ---
+from core.models import InvoiceDocument, InvoiceRow
 from core.utils.loop_profiler import loop_profiler
+from core.utils.pipeline_monitor import PipelineMonitor
 
-# Import config directly
 from . import config as cfg
-
-
-from .excel_handler import ExcelHandler
+from . import data_processor
 from . import sheet_parser
-from . import data_processor # Includes all processing functions
-from core.models import InvoiceRow, InvoiceDocument
-from .validation import DataValidationError, validate_data
+from .excel_handler import ExcelHandler
+from .raw_row import RawInvoiceRow
 from .util.exporter import export_invoice_data
+from .util.io_helper import prepare_input_source, resolve_output_dir, validate_and_resolve_filepath
+from .validation import DataValidationError, validate_data
+
+logger = logging.getLogger(__name__)
 
 
 class ParseResult(tuple):
@@ -32,25 +28,120 @@ class ParseResult(tuple):
         self.input_stem = input_stem
         self.document = document
 
-# Use centralized logger - no basicConfig here
-# Logging is configured by core.logger_config.setup_logging() at app startup
-logger = logging.getLogger(__name__)
 
-# --- Constants for Log Truncation ---
-MAX_LOG_DICT_LEN = 3000 # Max length for printing large dicts in logs (for DEBUG)
+def _resolve_aggregation_mode(input_filename: str) -> str:
+    """Determine aggregation mode ('custom' or 'standard') from workbook filename prefixes."""
+    for prefix in cfg.CUSTOM_AGGREGATION_WORKBOOK_PREFIXES:
+        if input_filename.startswith(prefix):
+            logger.info(f"Using CUSTOM aggregation (Prefix: {prefix})")
+            return "custom"
+    return "standard"
 
 
+def _load_and_extract_tables(
+    input_filepath: Union[str, Any],
+    parser_mode: str,
+    monitor: PipelineMonitor,
+) -> Tuple[str, Dict[str, str], List[List[RawInvoiceRow]]]:
+    """Load the Excel worksheet, detect header rows, and extract all raw tables."""
+    source_name = getattr(input_filepath, 'name', 'in-memory buffer') if hasattr(input_filepath, 'read') else str(input_filepath)
+    logger.debug(f"Loading workbook: {source_name}")
 
-# --- # (Serialization functions refactored and moved to core.data_parser.util.serializer.Serializer)
+    with ExcelHandler(input_filepath) as handler:
+        try:
+            sheet = handler.load_sheet(sheet_name=cfg.SHEET_NAME, data_only=True, fallback_to_active=True)
+        except KeyError as e:
+            err = DataValidationError(
+                f"Worksheet '{cfg.SHEET_NAME}' not found in workbook '{source_name}'. {str(e)}"
+            )
+            monitor.log_process_item("Header Validation", status="error", error=err)
+            raise err from e
 
-# <<< MODIFIED FUNCTION SIGNATURE >>>
-# Import PipelineMonitor
+        actual_sheet_name = sheet.title
+        smart_result = sheet_parser.find_and_map_smart_headers(sheet, parser_mode=parser_mode)
+        if not smart_result:
+            err = RuntimeError("Smart header detection failed.")
+            monitor.log_process_item("Header Detection", status="error", error=err)
+            raise err
 
-from core.utils.pipeline_monitor import PipelineMonitor
+        header_row, column_mapping = smart_result
+        if parser_mode != "summary" and 'col_pallet_count' not in column_mapping:
+            err = DataValidationError(
+                "Required column 'col_pallet_count' was not found in the worksheet headers. "
+                "Please add a pallet count column (e.g. 'PALLET', '拖数', '件数', '托数') to the source Excel. "
+                "This column is required for correct distribution of net weight, gross weight, and CBM values."
+            )
+            monitor.log_process_item("Header Validation", status="error", error=err)
+            raise err
 
-from .util.io_helper import resolve_output_dir, prepare_input_source, validate_and_resolve_filepath
+        additional_header_rows = sheet_parser.find_all_header_rows(
+            sheet=sheet,
+            row_range=(header_row + 1, sheet.max_row),
+            parser_mode=parser_mode,
+        )
+        all_header_rows = [header_row] + additional_header_rows
+        monitor.update_logs("tables_found", len(all_header_rows))
+        all_tables_data = sheet_parser.extract_multiple_tables(
+            sheet, all_header_rows, column_mapping, parser_mode=parser_mode
+        )
 
-# ... (Previous code)
+    return actual_sheet_name, column_mapping, all_tables_data
+
+
+def _process_table(
+    current_table_data: List[RawInvoiceRow],
+    table_id_str: str,
+    column_mapping: Dict[str, str],
+    customer_decimals: Dict[str, int],
+    monitor: PipelineMonitor,
+    parser_mode: str,
+    ignore_tare_warning: bool,
+    ignore_cbm_warning: bool,
+) -> List[InvoiceRow]:
+    """Process, validate, and normalize a single extracted table into InvoiceRow items."""
+    if not current_table_data:
+        monitor.log_warning(f"{table_id_str} is empty or invalid. Skipping.")
+        return []
+
+    data_after_cbm = data_processor.process_cbm_column(current_table_data)
+    data_normalized = data_processor.normalize_table_types(data_after_cbm, decimals_map=customer_decimals)
+    validate_data(data_normalized, table_id_str, column_mapping, monitor=monitor, phase='presence', parser_mode=parser_mode)
+
+    try:
+        if parser_mode == "summary":
+            result_rows = [r.to_invoice_row() for r in data_normalized]
+        else:
+            validate_data(
+                data_normalized,
+                table_id_str,
+                column_mapping,
+                monitor=monitor,
+                phase='integrity',
+                ignore_tare_warning=ignore_tare_warning,
+                parser_mode=parser_mode,
+            )
+            data_after_distribution = data_processor.distribute_values(
+                data_normalized,
+                cfg.COLUMNS_TO_DISTRIBUTE,
+                cfg.DISTRIBUTION_BASIS_COLUMN,
+                decimals_map=customer_decimals,
+            )
+            validate_data(
+                data_after_distribution,
+                table_id_str,
+                column_mapping,
+                monitor=monitor,
+                phase='cbm_proportion',
+                ignore_cbm_warning=ignore_cbm_warning,
+                parser_mode=parser_mode,
+            )
+            result_rows = [r.to_invoice_row() for r in data_after_distribution]
+
+        monitor.log_process_item(table_id_str, status="success")
+        return result_rows
+    except Exception as table_e:
+        monitor.log_process_item(table_id_str, status="error", error=table_e)
+        raise
 
 
 def main(
@@ -63,28 +154,17 @@ def main(
 ) -> ParseResult:
     """
     Main entry point for the invoice automation process.
-    Refactored to be callable as a library function.
     """
-    # 1. Determine Output Directory (Fast Fail)
     output_dir = resolve_output_dir(output_dir_override)
-
-    # 2. Determine Input File (Prep for Monitor)
     input_filepath, input_name, is_buffer = prepare_input_source(
         input_excel_override, input_filename_override
     )
-    
-    # 3. Setup Monitor
     monitor_output_path = output_dir / f"{Path(input_name).stem}_parser.json"
-    
-    # WRAP EXECUTION
-    with PipelineMonitor(monitor_output_path, step_name="Data Parser") as monitor:
-        start_time = time.time()
-        logging.debug("--- Starting Invoice Automation ---")
-        monitor.update_logs("input_file", input_name) # Record inputs
 
-        # -------------------------------------------------------------
-        # Re-Validate Input File inside Monitor to capture errors
-        # -------------------------------------------------------------
+    with PipelineMonitor(monitor_output_path, step_name="Data Parser") as monitor:
+        logger.debug("--- Starting Invoice Automation ---")
+        monitor.update_logs("input_file", input_name)
+
         if not is_buffer:
             try:
                 script_dir = os.path.dirname(__file__)
@@ -99,135 +179,37 @@ def main(
         else:
             input_filename = input_name
 
-        logging.info(f"Processing workbook: {input_filename}")
+        logger.info(f"Processing workbook: {input_filename}")
         customer_decimals = cfg.resolve_customer_decimals(input_filename)
+        aggregation_mode_used = _resolve_aggregation_mode(input_filename)
 
-        
-        # ... [Rest of logic continues largely unchanged but inside this block] ...
-        
         processed_tables: List[List[InvoiceRow]] = []
-        all_tables_data: List[List[InvoiceRow]] = []
-        aggregation_mode_used = "standard"
-
-        # Determine Aggregation Strategy
         try:
-            custom_prefixes = getattr(cfg, 'CUSTOM_AGGREGATION_WORKBOOK_PREFIXES', ())
-            if isinstance(custom_prefixes, (list, tuple, set)):
-                for prefix in custom_prefixes:
-                    if input_filename.startswith(prefix):
-                        aggregation_mode_used = "custom"
-                        logging.info(f"Using CUSTOM aggregation (Prefix: {prefix})")
-                        break
-        except Exception as e:
-            logging.error(f"Strategy determination error: {e}")
-            monitor.log_warning(f"Aggregation strategy check failed: {e}")
+            actual_sheet_name, column_mapping, all_tables_data = _load_and_extract_tables(
+                input_filepath, parser_mode, monitor
+            )
 
-        
-        # --- PROCESSING STEPS ---
-        try:
-            source_name = getattr(input_filepath, 'name', 'in-memory buffer') if hasattr(input_filepath, 'read') else str(input_filepath)
-            logging.debug(f"Loading workbook: {source_name}")
-            with ExcelHandler(input_filepath) as handler:
-                try:
-                    sheet = handler.load_sheet(sheet_name=cfg.SHEET_NAME, data_only=True, fallback_to_active=True)
-                except KeyError as e:
-                    err = DataValidationError(
-                        f"Worksheet '{cfg.SHEET_NAME}' not found in workbook '{source_name}'. {str(e)}"
-                    )
-                    monitor.log_process_item("Header Validation", status="error", error=err)
-                    raise err from e
-                actual_sheet_name = sheet.title
-                smart_result = sheet_parser.find_and_map_smart_headers(sheet, parser_mode=parser_mode)
-                if not smart_result:
-                    err = RuntimeError("Smart header detection failed.")
-                    monitor.log_process_item("Header Detection", status="error", error=err)
-                    raise err
-                header_row, column_mapping = smart_result
-                if parser_mode != "summary" and 'col_pallet_count' not in column_mapping:
-                    err = DataValidationError(
-                        "Required column 'col_pallet_count' was not found in the worksheet headers. "
-                        "Please add a pallet count column (e.g. 'PALLET', '拖数', '件数', '托数') to the source Excel. "
-                        "This column is required for correct distribution of net weight, gross weight, and CBM values."
-                    )
-                    monitor.log_process_item("Header Validation", status="error", error=err)
-                    raise err
-                additional_header_rows = sheet_parser.find_all_header_rows(
-                    sheet=sheet,
-                    search_pattern=cfg.HEADER_IDENTIFICATION_PATTERN,
-                    row_range=(header_row + 1, sheet.max_row),
-                    col_range=(cfg.HEADER_SEARCH_COL_RANGE[0], cfg.HEADER_SEARCH_COL_RANGE[1]),
-                    parser_mode=parser_mode
-                )
-                all_header_rows = [header_row] + additional_header_rows
-                monitor.update_logs("tables_found", len(all_header_rows))
-                all_tables_data = sheet_parser.extract_multiple_tables(sheet, all_header_rows, column_mapping, parser_mode=parser_mode)
-
-            # Removed raw_tables_snapshot to avoid deepcopy overhead. Raw values are now saved in-place.
-            # --- 5. Process Each Table (Instrumented) ---
-            logging.debug(f"--- Starting Data Processing Loop for {len(all_tables_data)} Extracted Table(s) ---")
-            
+            logger.debug(f"--- Starting Data Processing Loop for {len(all_tables_data)} Extracted Table(s) ---")
             for table_index, current_table_data in enumerate(all_tables_data):
-                table_id_str = f"Table {table_index + 1}"
-                
-                # Check for empty/invalid data
-                if not current_table_data:
-                     monitor.log_warning(f"{table_id_str} is empty or invalid. Skipping.")
-                     processed_tables.append([])
-                     continue
-
-                # 5a. CBM
-                data_after_cbm = data_processor.process_cbm_column(current_table_data)
-
-                # --- 5.0.5: Normalize column types to Decimal/int ---
-                data_normalized = data_processor.normalize_table_types(data_after_cbm, decimals_map=customer_decimals)
-
-                # --- 5.1: Validate Presence of Essential Data ---
-                validate_data(data_normalized, table_id_str, column_mapping, monitor=monitor, phase='presence', parser_mode=parser_mode)
-                
-                try:
-                    # 5b. Distribute
-                    if parser_mode == "summary":
-                        processed_tables.append(data_normalized)
-                        data_for_aggregation = data_normalized
-                    else:
-                        # 5b.1 Strict Validation: Gross Weight MUST NOT be smaller than Net Weight (Before Distribution)
-                        # This throws a DataValidationError if any single cell is inconsistent in the source data.
-                        validate_data(data_normalized, table_id_str, column_mapping, monitor=monitor, phase='integrity', ignore_tare_warning=ignore_tare_warning, parser_mode=parser_mode)
-
-                        data_after_distribution = data_processor.distribute_values(data_normalized, cfg.COLUMNS_TO_DISTRIBUTE, cfg.DISTRIBUTION_BASIS_COLUMN, decimals_map=customer_decimals)
-                        
-                        # Validate distributed CBM and PCS proportions
-                        validate_data(
-                            data_after_distribution,
-                            table_id_str,
-                            column_mapping,
-                            monitor=monitor,
-                            phase='cbm_proportion',
-                            ignore_cbm_warning=ignore_cbm_warning,
-                            parser_mode=parser_mode
-                        )
-                        
-                        processed_tables.append(data_after_distribution)
-                        data_for_aggregation = data_after_distribution
-                    
-                    monitor.log_process_item(table_id_str, status="success")
-                except Exception as table_e:
-                    # Log failure for this specific table and fail fast (do not swallow or export partial invoice)
-                    monitor.log_process_item(table_id_str, status="error", error=table_e)
-                    raise
-
+                processed_tables.append(
+                    _process_table(
+                        current_table_data=current_table_data,
+                        table_id_str=f"Table {table_index + 1}",
+                        column_mapping=column_mapping,
+                        customer_decimals=customer_decimals,
+                        monitor=monitor,
+                        parser_mode=parser_mode,
+                        ignore_tare_warning=ignore_tare_warning,
+                        ignore_cbm_warning=ignore_cbm_warning,
+                    )
+                )
         except Exception as e:
-            # Catch-all for the main Loading/Parsing/Extraction block
             monitor.log_process_item("Data Parsing/Extraction", status="error", error=e)
-            raise # Re-raise to trigger outer exit codes if needed, though monitor captures it
+            raise
 
+        logger.debug(f"Final processed data structure contains {len(processed_tables)} table(s).")
+        logger.debug(f"Primary aggregation mode used for DAF Compounding: {aggregation_mode_used.upper()}")
 
-
-        # --- 7. Output / Further Steps ---
-        logging.debug(f"Final processed data structure contains {len(processed_tables)} table(s).")
-        logging.debug(f"Primary aggregation mode used for DAF Compounding: {aggregation_mode_used.upper()}")
-
-        # --- 8. Export Results to JSON ---
         input_stem = Path(input_filename).stem
         client_prefix = input_stem.split('_')[0] if '_' in input_stem else (input_stem.split('-')[0] if '-' in input_stem else "")
         output_json_path, doc = export_invoice_data(
@@ -243,10 +225,9 @@ def main(
             return_document=True,
         )
 
-        logging.debug(f"📁 Processed file: {input_filename}")
+        logger.debug(f"📁 Processed file: {input_filename}")
 
-        # --- Profiler Report (non-invasive) ---
         loop_profiler.report(title=f"Sheet Parser Profiler — {input_filename}")
         loop_profiler.reset()
-        
+
         return ParseResult(output_json_path, input_stem, doc)

@@ -1,56 +1,155 @@
 import logging
 import decimal
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Any, Optional
+from ..raw_row import RawInvoiceRow
 from .exceptions import DataValidationError
-from .helpers import _is_valid_cell_value
 
-decimal.getcontext().prec = 28
+logger = logging.getLogger(__name__)
+
+_PALLET_NO_PATTERNS = (
+    re.compile(r'^([+-]?\d+(?:\.\d+)?)$', re.IGNORECASE),
+    re.compile(r'^([+-]?\d+(?:\.\d+)?)\s*(?:[-~–—/]|to\b|of\b|至|到)', re.IGNORECASE),
+    re.compile(r'^([+-]?\d+(?:\.\d+)?)\s*(?:plt|pallet|托|箱|件|ctn)?$', re.IGNORECASE),
+)
 
 
-def _normalize_pallet_id(raw_id: Any) -> str:
+def _normalize_pallet_id(raw_id: Optional[str]) -> str:
     """Normalize pallet ID to stripped uppercase string."""
     if raw_id is None:
         return ""
-    return str(raw_id).strip().upper()
+    return raw_id.strip().upper()
 
 
-def _parse_pallet_count(raw_count: Any) -> int:
-    """
-    Parses pallet count value into binary marker (1 or 0).
-    Supports ints, floats, strings, and ranges like '1-19' or '1~19'
-    (where first number >= 1 gives count = 1) without throwing ValueError.
-    """
-    if raw_count is None:
+def _parse_pallet_no_marker(raw_no: str) -> int:
+    """Parse an un-normalized col_pallet_no string into a binary marker (1 or 0)."""
+    val_str = raw_no.strip()
+    if not val_str:
         return 0
-    try:
-        if isinstance(raw_count, (int, float, decimal.Decimal)):
-            return 1 if float(raw_count) >= 1 else 0
-
-        val_str = str(raw_count).strip()
-        if not val_str:
-            return 0
-
-        try:
-            return 1 if float(val_str.replace(',', '')) >= 1 else 0
-        except (ValueError, TypeError):
-            pass
-
-        match = re.match(r'^([+-]?\d+(?:\.\d+)?)\s*(?:[-~–—/]|to\b|of\b|至|到)', val_str, re.IGNORECASE)
+    cleaned = val_str.replace(',', '')
+    for pattern in _PALLET_NO_PATTERNS:
+        match = pattern.match(cleaned)
         if match:
-            return 1 if float(match.group(1)) >= 1 else 0
-
-        match = re.match(r'^([+-]?\d+(?:\.\d+)?)\s*(?:plt|pallet|托|箱|件|ctn)?$', val_str, re.IGNORECASE)
-        if match:
-            return 1 if float(match.group(1)) >= 1 else 0
-    except Exception:
-        return 0
-
+            return 1 if decimal.Decimal(match.group(1)) >= 1 else 0
     return 0
 
 
+def _row_pallet_marker(row: RawInvoiceRow) -> int:
+    """Return binary pallet marker (1 or 0) from typed col_pallet_count, falling back to col_pallet_no."""
+    if row.col_pallet_count is not None:
+        return 1 if row.col_pallet_count >= 1 else 0
+    if row.col_pallet_no is not None:
+        return _parse_pallet_no_marker(row.col_pallet_no)
+    return 0
+
+
+def _check_pallet_pairing(
+    table_data: List[RawInvoiceRow],
+    has_id: bool,
+    table_id_str: Optional[str],
+    monitor: Optional[Any],
+) -> None:
+    """Phase 1: Ensure every row with sqft data has a pallet ID when the column exists."""
+    if has_id:
+        missing_id_rows = []
+        for idx, row in enumerate(table_data):
+            row_num = row.row_num if row.row_num is not None else idx + 1
+            sqft_val = row.col_qty_sf
+            pallet_id = _normalize_pallet_id(row.col_pallet_id)
+
+            has_sqft = sqft_val is not None and sqft_val != 0
+            if has_sqft and not pallet_id:
+                missing_id_rows.append(row_num)
+
+        if missing_id_rows:
+            row_list = ', '.join(str(r) for r in missing_id_rows[:10])
+            suffix = f" (and {len(missing_id_rows) - 10} more)" if len(missing_id_rows) > 10 else ""
+            msg = (
+                f"[{table_id_str or 'Table'}] [Pallet Pairing] {len(missing_id_rows)} row(s) have sqft data but missing Pallet ID: "
+                f"rows {row_list}{suffix}. Operator may have forgotten to fill these."
+            )
+            logger.warning(msg)
+            if monitor:
+                monitor.log_warning(msg)
+    else:
+        msg = f"[Pallet Pairing] col_pallet_id column not found in {table_id_str or 'data'}. Skipping pallet ID validation."
+        logger.warning(msg)
+        if monitor:
+            monitor.log_warning(msg)
+
+
+def _check_pallet_correlation(table_data: List[RawInvoiceRow]) -> None:
+    """Phase 2: Verify col_pallet_count transitions align with col_pallet_id continuity."""
+    last_pallet_id = None
+    seen_pallet_ids = set()
+
+    for idx, row in enumerate(table_data):
+        row_num = row.row_num if row.row_num is not None else idx + 1
+        raw_count = row.col_pallet_count if row.col_pallet_count is not None else row.col_pallet_no
+        count = _row_pallet_marker(row)
+        pallet_id = _normalize_pallet_id(row.col_pallet_id)
+
+        if not pallet_id and count == 0:
+            continue
+
+        if count == 1 and not pallet_id:
+            raise DataValidationError(
+                f"Row {row_num}: Pallet ID missing (count = 1)"
+            )
+
+        if pallet_id != last_pallet_id:
+            if count != 1:
+                raise DataValidationError(
+                    f"Row {row_num}: Pallet ID changed to '{pallet_id}' but count is {raw_count}"
+                )
+
+            if pallet_id in seen_pallet_ids:
+                raise DataValidationError(
+                    f"Row {row_num}: Pallet ID '{pallet_id}' reappeared after gap"
+                )
+            seen_pallet_ids.add(pallet_id)
+        else:
+            if count != 0:
+                raise DataValidationError(
+                    f"Row {row_num}: Pallet count is 1 but Pallet ID did not change ('{pallet_id}')"
+                )
+
+        last_pallet_id = pallet_id
+
+
+def _check_pallet_metric_alignment(
+    table_data: List[RawInvoiceRow],
+    has_id: bool,
+    table_id_str: Optional[str],
+    monitor: Optional[Any],
+) -> None:
+    """Phase 3: Warn when CBM or weight metrics appear on sub-rows (Pallet=0)."""
+    for idx, row in enumerate(table_data):
+        row_num = row.row_num if row.row_num is not None else idx + 1
+        count = _row_pallet_marker(row)
+
+        pallet_id = _normalize_pallet_id(row.col_pallet_id)
+        pallet_label = f" (Pallet '{pallet_id}')" if pallet_id else ""
+
+        if count == 0 and (not has_id or pallet_id):
+            metrics = (
+                ('CBM', row.col_cbm),
+                ('Net Weight', row.col_net),
+                ('Gross Weight', row.col_gross),
+            )
+            for metric_name, val in metrics:
+                if val is not None and val != 0:
+                    msg = (
+                        f"[{table_id_str or 'Table'}] Row {row_num}{pallet_label}: "
+                        f"{metric_name} ({val}) is on a sub-row (Pallet=0). Should be on main pallet row (Pallet=1)."
+                    )
+                    logger.warning(msg)
+                    if monitor:
+                        monitor.log_warning(msg)
+
+
 def verify_pallet_integrity(
-    table_data: List[Dict[str, Any]],
+    table_data: List[RawInvoiceRow],
     table_id_str: Optional[str] = None,
     monitor: Optional[Any] = None
 ) -> None:
@@ -74,122 +173,17 @@ def verify_pallet_integrity(
       When count == 0 (sub-row) and the row has non-empty/non-zero value for any of
       ['col_cbm', 'col_net', 'col_gross'], logs a warning.
     """
-    pallet_count_key = 'col_pallet_count'
-    pallet_id_key = 'col_pallet_id'
-    sqft_key = 'col_qty_sf'
-    
-    has_count = any(pallet_count_key in row for row in table_data)
-    has_id = any(pallet_id_key in row for row in table_data)
-    
+    has_count = any(
+        row.col_pallet_count is not None or row.col_pallet_no is not None
+        for row in table_data
+    )
+    has_id = any(row.col_pallet_id is not None for row in table_data)
+
     if not has_id and not has_count:
         return
 
-    # --- Phase 1: Pairing check (pallet_id must exist for every row with sqft) ---
-    if has_id:
-        missing_id_rows = []
-        for idx, row in enumerate(table_data):
-            row_num = row.get('_row_num', idx + 1)
-            sqft_val = row.get(sqft_key)
-            raw_id = row.get(pallet_id_key)
-            pallet_id = _normalize_pallet_id(raw_id)
-            
-            # Row has sqft data but no pallet ID → operator forgot to fill
-            has_sqft = False
-            if sqft_val is not None and str(sqft_val).strip() != "":
-                try:
-                    dec_val = sqft_val if isinstance(sqft_val, decimal.Decimal) else decimal.Decimal(str(sqft_val).replace(',', '').strip())
-                    if dec_val != 0:
-                        has_sqft = True
-                except (decimal.InvalidOperation, ValueError, TypeError):
-                    has_sqft = True
-            if has_sqft and not pallet_id:
-                missing_id_rows.append(row_num)
-        
-        if missing_id_rows:
-            row_list = ', '.join(str(r) for r in missing_id_rows[:10])
-            suffix = f" (and {len(missing_id_rows) - 10} more)" if len(missing_id_rows) > 10 else ""
-            msg = (
-                f"[{table_id_str or 'Table'}] [Pallet Pairing] {len(missing_id_rows)} row(s) have sqft data but missing Pallet ID: "
-                f"rows {row_list}{suffix}. Operator may have forgotten to fill these."
-            )
-            logging.warning(msg)
-            if monitor:
-                monitor.log_warning(msg)
-    else:
-        msg = f"[Pallet Pairing] col_pallet_id column not found in {table_id_str or 'data'}. Skipping pallet ID validation."
-        logging.warning(msg)
-        if monitor:
-            monitor.log_warning(msg)
-
-    # --- Phase 2: Correlation check (count vs id) — only if both columns exist ---
+    _check_pallet_pairing(table_data, has_id, table_id_str, monitor)
     if has_id and has_count:
-        last_pallet_id = None
-        seen_pallet_ids = set()
-
-        for idx, row in enumerate(table_data):
-            row_num = row.get('_row_num', idx + 1)
-            raw_count = row.get(pallet_count_key, 0)
-            count = _parse_pallet_count(raw_count)
-            raw_id = row.get(pallet_id_key)
-            pallet_id = _normalize_pallet_id(raw_id)
-            
-            # If both are empty, we might be on a non-pallet/footer/ignored row.
-            # We skip validation without resetting last_pallet_id so spacer rows do not trigger false errors.
-            if not pallet_id and count == 0:
-                continue
-
-            # Rule C (Presence): If count is 1, pallet_id must be present
-            if count == 1 and not pallet_id:
-                raise DataValidationError(
-                    f"Row {row_num}: Pallet ID missing (count = 1)"
-                )
-
-            # Rules A & B: Transitions
-            if pallet_id != last_pallet_id:
-                # Count MUST be 1 (Rule A)
-                if count != 1:
-                    raise DataValidationError(
-                        f"Row {row_num}: Pallet ID changed to '{pallet_id}' but count is {raw_count}"
-                    )
-                
-                # Rule D: Contiguity (No recurrence after a gap)
-                if pallet_id in seen_pallet_ids:
-                    raise DataValidationError(
-                        f"Row {row_num}: Pallet ID '{pallet_id}' reappeared after gap"
-                    )
-                seen_pallet_ids.add(pallet_id)
-            else:
-                # Continuation of the same pallet ID
-                # Count MUST be 0 (Rule B)
-                if count != 0:
-                    raise DataValidationError(
-                        f"Row {row_num}: Pallet count is 1 but Pallet ID did not change ('{pallet_id}')"
-                    )
-
-            last_pallet_id = pallet_id
-
-    # --- Phase 3: Pallet Metric Alignment Check (col_cbm, col_net, col_gross on anchor vs sub-rows) ---
+        _check_pallet_correlation(table_data)
     if has_count:
-        metric_cols = ['col_cbm', 'col_net', 'col_gross']
-        col_name_map = {'col_cbm': 'CBM', 'col_net': 'Net Weight', 'col_gross': 'Gross Weight'}
-        for idx, row in enumerate(table_data):
-            row_num = row.get('_row_num', idx + 1)
-            raw_count = row.get(pallet_count_key, 0)
-            count = _parse_pallet_count(raw_count)
-
-            raw_id = row.get(pallet_id_key)
-            pallet_id = _normalize_pallet_id(raw_id)
-            pallet_label = f" (Pallet '{pallet_id}')" if pallet_id else ""
-
-            if count == 0 and (not has_id or pallet_id):
-                for col in metric_cols:
-                    val = row.get(col)
-                    if _is_valid_cell_value(val, is_numeric=True):
-                        metric_name = col_name_map.get(col, col)
-                        msg = (
-                            f"[{table_id_str or 'Table'}] Row {row_num}{pallet_label}: "
-                            f"{metric_name} ({val}) is on a sub-row (Pallet=0). Should be on main pallet row (Pallet=1)."
-                        )
-                        logging.warning(msg)
-                        if monitor:
-                            monitor.log_warning(msg)
+        _check_pallet_metric_alignment(table_data, has_id, table_id_str, monitor)

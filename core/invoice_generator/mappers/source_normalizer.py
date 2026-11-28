@@ -1,22 +1,30 @@
 from collections.abc import Mapping
 from typing import Any, Dict, List, Optional, Union
+from pydantic import BaseModel
+
+
+def _to_row_dict(item: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(item, BaseModel):
+        return item.model_dump(by_alias=True, exclude_none=True)
+    if isinstance(item, (dict, Mapping)):
+        return dict(item)
+    return None
 
 
 def normalize_source_to_rows(data_source: Any) -> List[Dict[str, Any]]:
     """
     Convert raw input into a uniform List[Dict[str, Any]].
-    Supports list of row dicts or a single row dict.
+    Supports list of row dicts/models or a single row dict/model.
     """
     if not data_source:
         return []
 
     if isinstance(data_source, list):
-        return [dict(item) for item in data_source if isinstance(item, (dict, Mapping))]
+        rows = (_to_row_dict(item) for item in data_source)
+        return [r for r in rows if r is not None]
 
-    if isinstance(data_source, (dict, Mapping)):
-        return [dict(data_source)]
-
-    return []
+    single = _to_row_dict(data_source)
+    return [single] if single is not None else []
 
 
 def extract_cell_value(

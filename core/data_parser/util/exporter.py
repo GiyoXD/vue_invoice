@@ -21,7 +21,7 @@ def export_invoice_data(
     input_stem: str,
     actual_sheet_name: str,
     aggregation_mode_used: str,
-    processed_tables: Sequence[Sequence[Union[InvoiceRow, Dict[str, Any]]]],
+    processed_tables: Sequence[Sequence[InvoiceRow]],
     warnings: List[str],
     customer_decimals: Optional[Dict[str, int]] = None,
     client_prefix: str = "",
@@ -37,7 +37,7 @@ def export_invoice_data(
         input_stem (str): The filename stem (no extension) of the input Excel file.
         actual_sheet_name (str): The title of the worksheet processed.
         aggregation_mode_used (str): The name of the aggregation mode used (standard/custom).
-        processed_tables (Sequence[Sequence[Union[InvoiceRow, Dict[str, Any]]]]): Processed table rows.
+        processed_tables (Sequence[Sequence[InvoiceRow]]): Processed table rows.
         warnings (List[str]): Run-time processing warnings.
         customer_decimals (Optional[Dict[str, int]]): Custom decimal precision configuration.
         client_prefix (str): Prefix identifying the client.
@@ -59,10 +59,7 @@ def export_invoice_data(
         warnings=warnings,
     )
 
-    parsed_tables: List[List[InvoiceRow]] = [
-        [r if isinstance(r, InvoiceRow) else InvoiceRow.from_raw_dict(r) for r in table]
-        for table in processed_tables
-    ]
+    parsed_tables: List[List[InvoiceRow]] = [list(table) for table in processed_tables]
 
     decimals = {**DEFAULT_CUSTOMER_DECIMALS, **(customer_decimals or {})}
     for table in parsed_tables:
@@ -94,15 +91,7 @@ def export_invoice_data(
     final_json_structure = doc.model_dump(by_alias=True, exclude_none=True)
 
     # 3. Serialize payload using Serializer helper
-    try:
-        json_output_string = Serializer.serialize_to_json(final_json_structure, indent=4)
-    except TypeError as json_err:
-        logger.error(f"Failed to serialize data to JSON: {json_err}. Check data types.", exc_info=True)
-        raise json_err
-    except Exception as e:
-        logger.error(f"An unexpected error occurred during JSON generation: {e}", exc_info=True)
-        raise e
-
+    json_output_string = Serializer.serialize_to_json(final_json_structure, indent=4)
     logger.debug(f"Generated JSON output structure successfully ({len(json_output_string)} chars).")
 
     # 4. Determine target filename & path
@@ -111,40 +100,34 @@ def export_invoice_data(
     logger.debug(f"Determined output JSON path: {output_json_path}")
 
     # 5. Atomic Write with post-write verification
+    output_json_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_fd, temp_path = tempfile.mkstemp(
+        suffix='.json.tmp', dir=str(output_json_path.parent)
+    )
     try:
-        output_json_path.parent.mkdir(parents=True, exist_ok=True)
-        temp_fd, temp_path = tempfile.mkstemp(
-            suffix='.json.tmp', dir=str(output_json_path.parent)
-        )
-        try:
-            with os.fdopen(temp_fd, 'w', encoding='utf-8') as f_json:
-                f_json.write(json_output_string)
-                f_json.flush()
-                os.fsync(f_json.fileno())  # Guarantee persistence to media
+        with os.fdopen(temp_fd, 'w', encoding='utf-8') as f_json:
+            f_json.write(json_output_string)
+            f_json.flush()
+            os.fsync(f_json.fileno())  # Guarantee persistence to media
 
-            # Verify integrity of written output
+        # Verify integrity of written output
+        try:
             with open(temp_path, 'r', encoding='utf-8') as f_verify:
                 json.load(f_verify)  # Raises JSONDecodeError if truncated or corrupted
+        except json.JSONDecodeError as verify_err:
+            logger.error(f"CRITICAL: JSON integrity check failed after write — output would be truncated/corrupt: {verify_err}")
+            raise RuntimeError(
+                f"JSON output verification failed: the generated data could not be re-parsed. "
+                f"Details: {verify_err}"
+            ) from verify_err
 
-            # Atomic swap
-            shutil.move(temp_path, str(output_json_path))
-            logger.info(f"Successfully saved JSON output to '{output_json_path}' (verified)")
-        except Exception:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
-            raise
-    except json.JSONDecodeError as verify_err:
-        logger.error(f"CRITICAL: JSON integrity check failed after write — output would be truncated/corrupt: {verify_err}")
-        raise RuntimeError(
-            f"JSON output verification failed: the generated data could not be re-parsed. "
-            f"Details: {verify_err}"
-        )
-    except IOError as io_err:
-        logger.error(f"Failed to write JSON output to file '{output_json_path}': {io_err}")
-        raise io_err
-    except Exception as write_err:
-        logger.error(f"An unexpected error occurred while writing JSON file: {write_err}", exc_info=True)
-        raise write_err
+        # Atomic swap
+        shutil.move(temp_path, str(output_json_path))
+        logger.info(f"Successfully saved JSON output to '{output_json_path}' (verified)")
+    except Exception:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+        raise
 
     if return_document:
         return output_json_path, doc

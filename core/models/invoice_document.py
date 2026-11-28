@@ -1,7 +1,8 @@
 from decimal import Decimal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Union
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 
+from .aggregation_row import AggregationRow, DafRow
 from .invoice_row import InvoiceRow
 
 
@@ -53,20 +54,20 @@ class FooterData(BaseModel):
 class Aggregations(BaseModel):
     model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
 
-    standard: List[Dict[str, Any]] = Field(default_factory=list)
-    custom: List[Dict[str, Any]] = Field(default_factory=list)
-    manifest_by_pallet_per_po: List[Dict[str, Any]] = Field(
+    standard: List[AggregationRow] = Field(default_factory=list)
+    custom: List[AggregationRow] = Field(default_factory=list)
+    manifest_by_pallet_per_po: List[AggregationRow] = Field(
         default_factory=list,
         validation_alias=AliasChoices("manifest_by_pallet_per_po", "per_po"),
     )
-    daf: List[Dict[str, Any]] = Field(
+    daf: List[DafRow] = Field(
         default_factory=list,
         validation_alias=AliasChoices("daf", "aggregation_DAF", "aggregation_daf"),
     )
-    item_merged: List[Dict[str, Any]] = Field(default_factory=list)
+    item_merged: List[AggregationRow] = Field(default_factory=list)
 
     @property
-    def all_views(self) -> List[List[Dict[str, Any]]]:
+    def all_views(self) -> List[Union[List[AggregationRow], List[DafRow]]]:
         return [
             self.standard,
             self.custom,

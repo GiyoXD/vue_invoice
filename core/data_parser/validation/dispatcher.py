@@ -1,5 +1,6 @@
 import logging
 from typing import List, Dict, Any, Optional
+from ..raw_row import RawInvoiceRow
 from .presence import validate_table_data_presence
 from .weight import validate_weight_integrity
 from .cbm import validate_cbm_pcs_proportion, validate_distribution_basis
@@ -7,9 +8,9 @@ from .pallet import verify_pallet_integrity
 
 
 def validate_data(
-    data_rows: List[Dict[str, Any]], 
-    table_id_str: str, 
-    column_mapping: Dict[str, str], 
+    data_rows: List[RawInvoiceRow],
+    table_id_str: str,
+    column_mapping: Dict[str, str],
     monitor: Optional[Any] = None,
     phase: str = 'presence',
     ignore_tare_warning: bool = False,
@@ -33,10 +34,11 @@ def validate_data(
         validate_table_data_presence(data_rows, table_id_str, column_mapping, monitor=monitor, parser_mode=parser_mode)
     elif phase == 'integrity':
         validate_weight_integrity(
-            data_rows, 
-            table_id_str=table_id_str, 
-            monitor=monitor, 
-            ignore_tare_warning=ignore_tare_warning
+            data_rows,
+            table_id_str=table_id_str,
+            monitor=monitor,
+            ignore_tare_warning=ignore_tare_warning,
+            column_mapping=column_mapping,
         )
         verify_pallet_integrity(
             data_rows,

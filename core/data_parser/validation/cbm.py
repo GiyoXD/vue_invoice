@@ -1,16 +1,136 @@
 import logging
 import decimal
-from typing import List, Dict, Any, Optional
-from ..util.converters import DataConverter
+from typing import List, Dict, Any, Optional, Tuple, Union
+from ..raw_row import RawInvoiceRow
 from .exceptions import DataValidationError
 
-decimal.getcontext().prec = 28
+logger = logging.getLogger(__name__)
+
+
+def _resolve_basis_col(column_mapping: Optional[Dict[str, str]]) -> str:
+    """Determine the basis column (prefer col_qty_pcs if mapped, else col_qty_sf)."""
+    if column_mapping and 'col_qty_pcs' not in column_mapping and 'col_qty_sf' in column_mapping:
+        return 'col_qty_sf'
+    return 'col_qty_pcs'
+
+
+def _get_basis_value(row: RawInvoiceRow, basis_col: str) -> Optional[Union[int, decimal.Decimal]]:
+    """Return the typed basis column value for a row."""
+    if basis_col == 'col_qty_sf':
+        return row.col_qty_sf
+    return row.col_qty_pcs
+
+
+def _check_row_ratios(data_rows: List[RawInvoiceRow], basis_col: str) -> List[str]:
+    """Check each row for zero CBM with positive basis, CBM without basis, or abnormally high ratio."""
+    violations: List[str] = []
+    for row in data_rows:
+        basis_dec = _get_basis_value(row, basis_col)
+        cbm_dec = row.col_cbm
+        row_num = row.row_num if row.row_num is not None else '?'
+
+        if basis_dec is None or basis_dec <= 0:
+            if cbm_dec is not None and cbm_dec > 0:
+                violations.append(
+                    f"Row {row_num}: CBM ({cbm_dec:.4f}) present but missing or zero {basis_col}. Corrupted Excel data."
+                )
+            continue
+
+        if cbm_dec is None or cbm_dec == 0:
+            violations.append(
+                f"Row {row_num}: Zero CBM ({basis_dec:.0f}pcs)"
+            )
+            continue
+
+        ratio = cbm_dec / basis_dec
+        if ratio > decimal.Decimal('0.5'):
+            violations.append(
+                f"Row {row_num}: High ratio ({ratio:.2f} > 0.5)"
+            )
+    return violations
+
+
+def _check_po_monotonicity(data_rows: List[RawInvoiceRow], basis_col: str) -> List[str]:
+    """Check monotonicity within each PO group (more pieces should not yield less CBM beyond tolerance)."""
+    po_groups: Dict[str, List[Tuple[RawInvoiceRow, Union[int, decimal.Decimal], decimal.Decimal]]] = {}
+    for row in data_rows:
+        po_val = row.col_po
+        if not po_val:
+            continue
+        po_str = po_val.strip()
+        if not po_str:
+            continue
+        basis_dec = _get_basis_value(row, basis_col)
+        if basis_dec is None or basis_dec <= 0:
+            continue
+        cbm_dec = row.col_cbm if row.col_cbm is not None else decimal.Decimal(0)
+        po_groups.setdefault(po_str, []).append((row, basis_dec, cbm_dec))
+
+    violations: List[str] = []
+    tolerance = decimal.Decimal('0.0001')
+    cbm_tol_pct = decimal.Decimal('0.032')  # 3.2% relative tolerance
+    for group_rows in po_groups.values():
+        if len(group_rows) < 2:
+            continue
+
+        sorted_group = sorted(group_rows, key=lambda x: x[1])
+        for i in range(len(sorted_group) - 1):
+            low_row, low_basis, low_cbm = sorted_group[i]
+            high_row, high_basis, high_cbm = sorted_group[i + 1]
+
+            if high_basis > low_basis:
+                allowed_cbm = low_cbm * (decimal.Decimal('1.0') - cbm_tol_pct)
+                if high_cbm < allowed_cbm - tolerance:
+                    row_a = low_row.row_num
+                    row_b = high_row.row_num
+                    if row_a is not None and row_b is not None and row_a > row_b:
+                        row_a, row_b = row_b, row_a
+                    row_a_label = row_a if row_a is not None else '?'
+                    row_b_label = row_b if row_b is not None else '?'
+                    discrepancy = low_cbm - high_cbm
+                    violations.append(
+                        f"Row {row_a_label} & {row_b_label}: Qty/CBM wrong ({high_basis:.0f}pcs={high_cbm:.2f}, {low_basis:.0f}pcs={low_cbm:.2f}, discrepancy {discrepancy:.2f} CBM)"
+                    )
+    return violations
+
+
+def _check_ratio_outliers(data_rows: List[RawInvoiceRow], basis_col: str) -> List[str]:
+    """Detect rows whose CBM/basis ratio is >10x or <0.1x the table median (when >= 3 valid ratios)."""
+    ratio_entries: List[Tuple[RawInvoiceRow, decimal.Decimal]] = []
+    for row in data_rows:
+        basis_dec = _get_basis_value(row, basis_col)
+        cbm_dec = row.col_cbm
+        if basis_dec is None or basis_dec <= 0 or cbm_dec is None or cbm_dec <= 0:
+            continue
+        ratio_entries.append((row, cbm_dec / basis_dec))
+
+    if len(ratio_entries) < 3:
+        return []
+
+    sorted_ratios = sorted(ratio for _, ratio in ratio_entries)
+    n = len(sorted_ratios)
+    if n % 2 == 1:
+        median_ratio = sorted_ratios[n // 2]
+    else:
+        median_ratio = (sorted_ratios[n // 2 - 1] + sorted_ratios[n // 2]) / decimal.Decimal(2)
+
+    upper_limit = median_ratio * decimal.Decimal(10)
+    lower_limit = median_ratio * decimal.Decimal('0.1')
+
+    violations: List[str] = []
+    for row, ratio in ratio_entries:
+        if ratio > upper_limit or ratio < lower_limit:
+            row_num = row.row_num if row.row_num is not None else '?'
+            violations.append(
+                f"Row {row_num}: Outlier ({ratio:.2f} vs median {median_ratio:.2f})"
+            )
+    return violations
 
 
 def validate_cbm_pcs_proportion(
-    data_rows: List[Dict[str, Any]], 
-    table_id_str: str, 
-    column_mapping: Dict[str, str], 
+    data_rows: List[RawInvoiceRow],
+    table_id_str: str,
+    column_mapping: Dict[str, str],
     monitor: Optional[Any] = None,
     ignore_cbm_warning: bool = False
 ):
@@ -22,203 +142,32 @@ def validate_cbm_pcs_proportion(
     - Ratio outliers (> 10x or < 0.1x of the median ratio across the table, if >= 3 rows have valid ratios).
     """
     prefix = "[validate_cbm_pcs_proportion]"
-    
-    # 1. Identify canonical columns
-    col_po = 'col_po'
     col_cbm = 'col_cbm'
-    
-    # Determine the basis column (prefer col_qty_pcs if mapped, then col_qty_sf)
-    basis_col = 'col_qty_pcs'
-    if basis_col not in column_mapping and 'col_qty_sf' in column_mapping:
-        basis_col = 'col_qty_sf'
+    basis_col = _resolve_basis_col(column_mapping)
 
-    # Skip if CBM or the basis column are not mapped
     if col_cbm not in column_mapping:
-        logging.debug(f"{prefix} CBM column ({col_cbm}) not in column_mapping, skipping CBM validation.")
+        logger.debug(f"{prefix} CBM column ({col_cbm}) not in column_mapping, skipping CBM validation.")
         return
     if basis_col not in column_mapping:
-        logging.debug(f"{prefix} Basis column ({basis_col}) not in column_mapping, skipping CBM validation.")
+        logger.debug(f"{prefix} Basis column ({basis_col}) not in column_mapping, skipping CBM validation.")
         return
 
     # Skip if the table contains no non-zero CBM values
-    has_any_cbm = False
-    for row in data_rows:
-        cbm_val = row.get(col_cbm)
-        if cbm_val is not None:
-            try:
-                cbm_dec = cbm_val if isinstance(cbm_val, decimal.Decimal) else DataConverter.convert_to_decimal(cbm_val)
-                if cbm_dec is not None and cbm_dec > 0:
-                    has_any_cbm = True
-                    break
-            except (decimal.InvalidOperation, ValueError, TypeError):
-                continue
-    if not has_any_cbm:
-        logging.debug(f"{prefix} Table has no positive CBM values, skipping proportion validation.")
+    if not any(row.col_cbm is not None and row.col_cbm > 0 for row in data_rows):
+        logger.debug(f"{prefix} Table has no positive CBM values, skipping proportion validation.")
         return
 
-    # Collect ALL violations instead of failing on the first one
-    violations = []
+    violations = [
+        *_check_row_ratios(data_rows, basis_col),
+        *_check_po_monotonicity(data_rows, basis_col),
+        *_check_ratio_outliers(data_rows, basis_col),
+    ]
 
-    # 2. Check each row for Zero CBM and Abnormally High Ratio
-    for row in data_rows:
-        basis_raw = row.get(basis_col)
-        cbm_raw = row.get(col_cbm)
-        po_val = row.get(col_po, "Unknown PO")
-        item_val = row.get('col_item', "Unknown Item")
-        
-        basis_dec = None
-        if basis_raw is not None:
-            try:
-                basis_dec = basis_raw if isinstance(basis_raw, decimal.Decimal) else DataConverter.convert_to_decimal(basis_raw)
-            except (decimal.InvalidOperation, ValueError, TypeError):
-                pass
-        
-        cbm_dec = None
-        if cbm_raw is not None:
-            try:
-                cbm_dec = cbm_raw if isinstance(cbm_raw, decimal.Decimal) else DataConverter.convert_to_decimal(cbm_raw)
-            except (decimal.InvalidOperation, ValueError, TypeError):
-                pass
-
-        if basis_dec is None or basis_dec <= 0:
-            if cbm_dec is not None and cbm_dec > 0:
-                row_num = row.get('_row_num', '?')
-                violations.append(
-                    f"Row {row_num}: CBM ({cbm_dec:.4f}) present but missing or zero {basis_col}. Corrupted Excel data."
-                )
-            continue
-
-        # Check for Zero CBM
-        if cbm_dec is None or cbm_dec == 0:
-            row_num = row.get('_row_num', '?')
-            violations.append(
-                f"Row {row_num}: Zero CBM ({basis_dec:.0f}pcs)"
-            )
-            continue  # Skip ratio check if CBM is zero
-
-        # Check for Abnormally High Ratio (> 0.5 CBM/unit)
-        ratio = cbm_dec / basis_dec
-        if ratio > decimal.Decimal('0.5'):
-            row_num = row.get('_row_num', '?')
-            violations.append(
-                f"Row {row_num}: High ratio ({ratio:.2f} > 0.5)"
-            )
-
-    # 3. Monotonicity Check within PO Group
-    po_groups = {}
-    for row in data_rows:
-        po_val = row.get(col_po)
-        if not po_val:
-            continue
-        po_str = str(po_val).strip()
-        if not po_str:
-            continue
-        basis_raw = row.get(basis_col)
-        cbm_raw = row.get(col_cbm)
-        try:
-            basis_dec = basis_raw if isinstance(basis_raw, decimal.Decimal) else DataConverter.convert_to_decimal(basis_raw)
-            cbm_dec = cbm_raw if isinstance(cbm_raw, decimal.Decimal) else DataConverter.convert_to_decimal(cbm_raw)
-            if basis_dec is not None and basis_dec > 0:
-                if cbm_dec is None:
-                    cbm_dec = decimal.Decimal(0)
-                if po_str not in po_groups:
-                    po_groups[po_str] = []
-                po_groups[po_str].append({
-                    'row': row,
-                    'basis': basis_dec,
-                    'cbm': cbm_dec,
-                    'item': row.get('col_item', 'Unknown Item')
-                })
-        except (decimal.InvalidOperation, ValueError, TypeError):
-            continue
-
-    tolerance = decimal.Decimal('0.0001')
-    cbm_tol_pct = decimal.Decimal('0.032') # 3.2% relative tolerance
-    for po, group_rows in po_groups.items():
-        n = len(group_rows)
-        if n < 2:
-            continue
-            
-        # O(N) ratio validation against group median ratio
-        # Sort group by basis ascending so adjacent comparisons suffice (O(N log N) / O(N))
-        sorted_group = sorted(group_rows, key=lambda x: x['basis'])
-        
-        # Calculate group median ratio
-        group_ratios = [r['cbm'] / r['basis'] for r in sorted_group if r['basis'] > 0 and r['cbm'] > 0]
-        if group_ratios:
-            sorted_ratios = sorted(group_ratios)
-            m_len = len(sorted_ratios)
-            if m_len % 2 == 1:
-                group_median_ratio = sorted_ratios[m_len // 2]
-            else:
-                group_median_ratio = (sorted_ratios[m_len // 2 - 1] + sorted_ratios[m_len // 2]) / decimal.Decimal(2)
-        else:
-            group_median_ratio = None
-
-        # Perform adjacent linear checks O(N) on sorted group
-        for i in range(n - 1):
-            row_low = sorted_group[i]       # smaller or equal basis
-            row_high = sorted_group[i + 1]   # larger or equal basis
-            
-            if row_high['basis'] > row_low['basis']:
-                allowed_cbm = row_low['cbm'] * (decimal.Decimal('1.0') - cbm_tol_pct)
-                if row_high['cbm'] < allowed_cbm - tolerance:
-                    row_A_num = row_low['row'].get('_row_num', '?')
-                    row_B_num = row_high['row'].get('_row_num', '?')
-                    if isinstance(row_A_num, int) and isinstance(row_B_num, int) and row_A_num > row_B_num:
-                        row_A_num, row_B_num = row_B_num, row_A_num
-                    discrepancy = row_low['cbm'] - row_high['cbm']
-                    violations.append(
-                        f"Row {row_A_num} & {row_B_num}: Qty/CBM wrong ({row_high['basis']:.0f}pcs={row_high['cbm']:.2f}, {row_low['basis']:.0f}pcs={row_low['cbm']:.2f}, discrepancy {discrepancy:.2f} CBM)"
-                    )
-
-    # 4. Check for Ratio Outliers
-    ratios = []
-    ratio_details = []
-    for row in data_rows:
-        basis_raw = row.get(basis_col)
-        cbm_raw = row.get(col_cbm)
-        try:
-            basis_dec = basis_raw if isinstance(basis_raw, decimal.Decimal) else DataConverter.convert_to_decimal(basis_raw)
-            cbm_dec = cbm_raw if isinstance(cbm_raw, decimal.Decimal) else DataConverter.convert_to_decimal(cbm_raw)
-            if basis_dec is not None and basis_dec > 0 and cbm_dec is not None and cbm_dec > 0:
-                ratio = cbm_dec / basis_dec
-                ratios.append(ratio)
-                ratio_details.append({
-                    'row': row,
-                    'ratio': ratio,
-                    'cbm': cbm_dec,
-                    'basis': basis_dec,
-                    'po': row.get(col_po, 'Unknown PO'),
-                    'item': row.get('col_item', 'Unknown Item')
-                })
-        except (decimal.InvalidOperation, ValueError, TypeError):
-            continue
-    
-    if len(ratios) >= 3:
-        sorted_ratios = sorted(ratios)
-        n = len(sorted_ratios)
-        if n % 2 == 1:
-            median_ratio = sorted_ratios[n // 2]
-        else:
-            median_ratio = (sorted_ratios[n // 2 - 1] + sorted_ratios[n // 2]) / decimal.Decimal(2)
-            
-        upper_limit = median_ratio * decimal.Decimal(10)
-        lower_limit = median_ratio * decimal.Decimal('0.1')
-        
-        for rd in ratio_details:
-            row_num = rd['row'].get('_row_num', '?')
-            if rd['ratio'] > upper_limit or rd['ratio'] < lower_limit:
-                violations.append(
-                    f"Row {row_num}: Outlier ({rd['ratio']:.2f} vs median {median_ratio:.2f})"
-                )
-
-    # --- Report all violations at once ---
     if violations:
-        summary = f"CBM Errors:\n" + "\n".join(violations)
-        
+        summary = "CBM Errors:\n" + "\n".join(violations)
+
         if ignore_cbm_warning:
-            logging.warning(f"[{table_id_str}] [CBM Validation Bypassed]: {summary}")
+            logger.warning(f"[{table_id_str}] [CBM Validation Bypassed]: {summary}")
             if monitor:
                 monitor.log_warning(f"Ignored CBM Warnings: {summary}")
         else:
@@ -228,7 +177,7 @@ def validate_cbm_pcs_proportion(
 
 
 def validate_distribution_basis(
-    data_rows: List[Dict[str, Any]],
+    data_rows: List[RawInvoiceRow],
     table_id_str: Optional[str] = None,
     column_mapping: Optional[Dict[str, str]] = None,
     monitor: Optional[Any] = None,
@@ -239,43 +188,24 @@ def validate_distribution_basis(
     Raises DataValidationError if a row has CBM but missing/zero basis.
     """
     prefix = f"[validate_distribution_basis{f' in {table_id_str}' if table_id_str else ''}]"
-    col_cbm = 'col_cbm'
-    basis_col = 'col_qty_pcs'
-    if column_mapping:
-        if basis_col not in column_mapping and 'col_qty_sf' in column_mapping:
-            basis_col = 'col_qty_sf'
-    
-    # Check if table has CBM column
-    has_cbm = any(col_cbm in row for row in data_rows)
-    if not has_cbm:
+    basis_col = _resolve_basis_col(column_mapping)
+
+    if not any(row.col_cbm is not None for row in data_rows):
         return
 
     for idx, row in enumerate(data_rows):
-        cbm_val = row.get(col_cbm)
-        if cbm_val is None:
-            continue
-        try:
-            cbm_dec = cbm_val if isinstance(cbm_val, decimal.Decimal) else DataConverter.convert_to_decimal(cbm_val)
-        except (decimal.InvalidOperation, ValueError, TypeError):
-            continue
-            
+        cbm_dec = row.col_cbm
         if cbm_dec is not None and cbm_dec > 0:
-            basis_val = row.get(basis_col)
-            basis_dec = None
-            if basis_val is not None:
-                try:
-                    basis_dec = basis_val if isinstance(basis_val, decimal.Decimal) else DataConverter.convert_to_decimal(basis_val)
-                except (decimal.InvalidOperation, ValueError, TypeError):
-                    pass
+            basis_dec = _get_basis_value(row, basis_col)
             if basis_dec is None or basis_dec <= 0:
-                row_num = row.get('_row_num', idx + 1)
+                row_num = row.row_num if row.row_num is not None else idx + 1
                 err_msg = f"Row {row_num}: Has CBM ({cbm_dec:.4f}) but missing or zero {basis_col}. Corrupted Excel data."
                 if ignore_cbm_warning:
-                    logging.warning(f"{prefix} [Ignored]: {err_msg}")
+                    logger.warning(f"{prefix} [Ignored]: {err_msg}")
                     if monitor:
                         monitor.log_warning(err_msg)
                 else:
-                    logging.error(f"{prefix} {err_msg}")
+                    logger.error(f"{prefix} {err_msg}")
                     if monitor:
                         monitor.log_process_item(f"{table_id_str or 'Table'} Basis Validation", status="error", error=err_msg)
                     raise DataValidationError(err_msg)

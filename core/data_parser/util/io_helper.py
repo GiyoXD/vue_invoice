@@ -10,7 +10,7 @@ def resolve_output_dir(output_dir_override: Optional[str] = None) -> Path:
     """
     Determines and prepares the output directory.
     If override is specified, attempts to create it (raising RuntimeError on failure).
-    Otherwise, defaults to sys_config.temp_uploads_dir.
+    Otherwise, defaults to sys_config.processed_dir.
     """
     if output_dir_override:
         output_dir = Path(output_dir_override).resolve()
@@ -20,7 +20,7 @@ def resolve_output_dir(output_dir_override: Optional[str] = None) -> Path:
             raise RuntimeError(f"Invalid output directory specified: {output_dir}") from e
     else:
         from core.system_config import sys_config
-        output_dir = sys_config.temp_uploads_dir
+        output_dir = sys_config.processed_dir
     return output_dir
 
 def prepare_input_source(

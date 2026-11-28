@@ -1,13 +1,16 @@
-# --- START OF FULL REFACTORED FILE: sheet_parser.py ---
-
-import re
+from datetime import date, datetime
+from decimal import Decimal
 import logging
-from typing import Dict, List, Optional, Tuple, Any, Union
-from openpyxl.worksheet.worksheet import Worksheet
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple, Union
 from openpyxl.utils import get_column_letter
-from decimal import Decimal, InvalidOperation
-from core.models import InvoiceRow
+from openpyxl.worksheet.worksheet import Worksheet
+from core.models.invoice_row import DECIMAL_FIELDS
 from . import data_processor
+from .data_processor.cbm import parse_cbm_formula
+from .raw_row import RawInvoiceRow
+from .validation.exceptions import DataValidationError
 
 # --- Loop Profiler (non-invasive measurement) ---
 from core.utils.loop_profiler import loop_profiler, tick
@@ -17,7 +20,6 @@ from .config import (
     TARGET_HEADERS_MAP,
     HEADER_SEARCH_ROW_RANGE,
     HEADER_SEARCH_COL_RANGE,
-    HEADER_IDENTIFICATION_PATTERN,
     STOP_EXTRACTION_ON_EMPTY_COLUMN,
     MAX_DATA_ROWS_TO_SCAN,
     DISTRIBUTION_BASIS_COLUMN,
@@ -27,10 +29,17 @@ from .config import (
     EXPECTED_HEADER_PATTERNS,
     HEADERLESS_COLUMN_PATTERNS,
     EXPECTED_HEADER_VALUES,
+    ensure_mappings_loaded,
 )
 
+logger = logging.getLogger(__name__)
 
-# --- PRE-COMPUTED: Reverse alias lookup (built once at import time) ---
+_TOTAL_KEYWORDS = frozenset({"合计", "总计", "小计", "GRANDTOTAL", "TOTAL", "SUBTOTAL"})
+_UNIT_PRICE_KEYWORDS = ("PRICE", "RATE", "单价")
+_AMOUNT_KEYWORDS = ("AMOUNT", "VALUE", "TOTAL", "金额", "总价")
+
+
+# --- Reverse alias lookup (populated lazily on first use) ---
 # Maps UPPERCASED alias text → list of canonical names it could match.
 # This replaces the O(N×M) per-cell scan with O(1) dict lookup.
 def _build_alias_lookup() -> Dict[str, List[str]]:
@@ -44,13 +53,22 @@ def _build_alias_lookup() -> Dict[str, List[str]]:
             lookup[key].append(canonical)
     return lookup
 
-_ALIAS_REVERSE_LOOKUP = _build_alias_lookup()
+
+_ALIAS_REVERSE_LOOKUP: Dict[str, List[str]] = {}
 
 
-def refresh_alias_lookup():
+def refresh_alias_lookup() -> None:
     """Rebuild and reassign _ALIAS_REVERSE_LOOKUP from updated TARGET_HEADERS_MAP."""
     global _ALIAS_REVERSE_LOOKUP
     _ALIAS_REVERSE_LOOKUP = _build_alias_lookup()
+
+
+def get_alias_lookup() -> Dict[str, List[str]]:
+    """Return the reverse alias lookup dict, loading mappings lazily on first use."""
+    if not _ALIAS_REVERSE_LOOKUP:
+        ensure_mappings_loaded()
+        refresh_alias_lookup()
+    return _ALIAS_REVERSE_LOOKUP
 
 
 # --- NEW: Helper functions for smart validation ---
@@ -113,7 +131,7 @@ def _matches_any_pattern(value: Any, patterns: Union[str, List[str]]) -> bool:
                     # If any pattern matches, we return True immediately
                     return True
             except re.error as e:
-                logging.error(f"[Pattern Check] Invalid regex pattern provided in config '{pattern}': {e}")
+                logger.error(f"[Pattern Check] Invalid regex pattern provided in config '{pattern}': {e}")
                 continue # Try the next pattern
                 
     # If no patterns matched after checking all of them
@@ -171,7 +189,7 @@ def _score_cell(canonical_name: str, data_value: Any, row_num: int, col_num: int
                 score = 1
             else:
                 # Pattern was defined but data FAILED — hard reject.
-                logging.debug(
+                logger.debug(
                     f"[score_cell] Row {row_num} Col {col_num}: '{canonical_name}' "
                     f"pattern check FAILED for data '{data_value}'. Hard reject."
                 )
@@ -194,31 +212,25 @@ def _score_cell(canonical_name: str, data_value: Any, row_num: int, col_num: int
     return score
 
 
-@loop_profiler.watch("_process_row")
-def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") -> Tuple[Dict[str, str], int, int]:
-    """
-    Process a single row: scan all columns, score candidates, resolve ties.
-    
-    Returns:
-        Tuple of (column_mapping dict, total_row_score, header_text_match_count).
-        column_mapping: {canonical_name: column_letter, ...}
-        header_text_match_count: number of columns matched via actual header text (not data-pattern-only)
-    """
-    all_column_candidates: Dict[int, List[Dict]] = {}
-    # Track which columns had actual header text matches vs data-pattern-only
-    header_text_columns: set = set()
+def _score_row_candidates(
+    sheet: Worksheet,
+    row_num: int,
+    parser_mode: str = "standard",
+) -> Tuple[Dict[int, List[Dict[str, Any]]], set[int]]:
+    """Scan all columns in row_num and score candidate canonical mappings."""
+    alias_lookup = get_alias_lookup()
+    all_column_candidates: Dict[int, List[Dict[str, Any]]] = {}
+    header_text_columns: set[int] = set()
 
-    # --- Phase 1: Score every column in this row ---
     for col_num in range(HEADER_SEARCH_COL_RANGE[0], HEADER_SEARCH_COL_RANGE[1] + 1):
         header_cell = sheet.cell(row=row_num, column=col_num)
         header_value = str(header_cell.value or '').strip().upper()
         data_value = sheet.cell(row=row_num + 1, column=col_num).value
-        
-        col_scores = []
+
+        col_scores: List[Dict[str, Any]] = []
 
         if header_value:
-            # O(1) lookup via pre-built reverse alias dict (was O(N×M) per cell)
-            candidate_canonicals = _ALIAS_REVERSE_LOOKUP.get(header_value, [])
+            candidate_canonicals = alias_lookup.get(header_value, [])
             tick("_process_row", sub="alias_lookups")
             for canonical_name in candidate_canonicals:
                 score = _score_cell(canonical_name, data_value, row_num, col_num, parser_mode=parser_mode)
@@ -242,113 +254,137 @@ def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") 
         if col_scores:
             all_column_candidates[col_num] = col_scores
 
-    # --- Phase 2: Resolve candidates into a mapping ---
-    potential_mapping: Dict[str, str] = {}
-    current_row_score = 0
-    processed_canonicals: set = set()
+    return all_column_candidates, header_text_columns
 
-    # Tie-breaking: unit_price vs amount
-    unit_col = None
-    amt_col = None
-    
-    # We iterate through the columns and find a unit candidate next to/near an amount candidate
+
+def _resolve_price_amount_pair(
+    sheet: Worksheet,
+    row_num: int,
+) -> Tuple[Optional[int], Optional[int]]:
+    """Identify a unique adjacent or near-adjacent (col_unit_price, col_amount) pair."""
+    alias_lookup = get_alias_lookup()
+    unit_col: Optional[int] = None
+    amt_col: Optional[int] = None
+
     for col_num in range(HEADER_SEARCH_COL_RANGE[0], HEADER_SEARCH_COL_RANGE[1]):
-        for offset in [1, 2]:
+        for offset in (1, 2):
             c1 = col_num
             c2 = col_num + offset
             if c2 > HEADER_SEARCH_COL_RANGE[1]:
                 continue
-                
+
             h1 = str(sheet.cell(row=row_num, column=c1).value or '').strip().upper()
             h2 = str(sheet.cell(row=row_num, column=c2).value or '').strip().upper()
-            
             d1 = sheet.cell(row=row_num + 1, column=c1).value
             d2 = sheet.cell(row=row_num + 1, column=c2).value
-            
-            def is_num(val):
-                if val is None:
-                    return False
-                if isinstance(val, (int, float, Decimal)):
-                    return True
-                try:
-                    float(str(val).replace(',', '').strip())
-                    return True
-                except ValueError:
-                    return False
-            
-            if h1 and h2 and is_num(d1) and is_num(d2):
-                c1_is_unit = any(kw in h1 for kw in ["PRICE", "RATE", "单价"]) or "col_unit_price" in _ALIAS_REVERSE_LOOKUP.get(h1, []) or h1 == "USD"
-                c2_is_amt = any(kw in h2 for kw in ["AMOUNT", "VALUE", "TOTAL", "金额", "总价"]) or "col_amount" in _ALIAS_REVERSE_LOOKUP.get(h2, []) or h2 == "USD"
-                
-                # A valid pair requires one unit price candidate and one amount candidate
-                if c1_is_unit and c2_is_amt:
-                    # Also ensure they aren't both strictly amount-only or strictly unit-price-only
-                    c1_is_amt_only = any(kw in h1 for kw in ["AMOUNT", "VALUE", "TOTAL", "金额", "总价"]) and not any(kw in h1 for kw in ["PRICE", "RATE", "单价"])
-                    c2_is_unit_only = any(kw in h2 for kw in ["PRICE", "RATE", "单价"]) and not any(kw in h2 for kw in ["AMOUNT", "VALUE", "TOTAL", "金额", "总价"])
-                    if c1_is_amt_only or c2_is_unit_only:
-                        # Skip if order is reversed (amount on left, unit price on right)
-                        continue
-                        
-                    if unit_col is None and amt_col is None:
-                        unit_col = c1
-                        amt_col = c2
-                    elif unit_col != c1 or amt_col != c2:
-                        from core.data_parser.validation import DataValidationError
-                        raise DataValidationError(
-                            f"Data Validation Error: Multiple unit price and amount column pairs detected: "
-                            f"{get_column_letter(unit_col)}/{get_column_letter(amt_col)} and {get_column_letter(c1)}/{get_column_letter(c2)}."
-                        )
 
-    if unit_col is not None and amt_col is not None:
-        potential_mapping['col_unit_price'] = get_column_letter(unit_col)
-        potential_mapping['col_amount'] = get_column_letter(amt_col)
-        processed_canonicals.update(['col_unit_price', 'col_amount'])
-        current_row_score += 10  # Bonus for resolving tie
-        if unit_col in all_column_candidates:
-            del all_column_candidates[unit_col]
-        if amt_col in all_column_candidates:
-            del all_column_candidates[amt_col]
+            if not (h1 and h2 and _is_numeric(d1) and _is_numeric(d2)):
+                continue
 
-    # Greedy selection for remaining columns
+            c1_is_unit = any(kw in h1 for kw in _UNIT_PRICE_KEYWORDS) or "col_unit_price" in alias_lookup.get(h1, []) or h1 == "USD"
+            c2_is_amt = any(kw in h2 for kw in _AMOUNT_KEYWORDS) or "col_amount" in alias_lookup.get(h2, []) or h2 == "USD"
+
+            if not (c1_is_unit and c2_is_amt):
+                continue
+
+            c1_is_amt_only = any(kw in h1 for kw in _AMOUNT_KEYWORDS) and not any(kw in h1 for kw in _UNIT_PRICE_KEYWORDS)
+            c2_is_unit_only = any(kw in h2 for kw in _UNIT_PRICE_KEYWORDS) and not any(kw in h2 for kw in _AMOUNT_KEYWORDS)
+            if c1_is_amt_only or c2_is_unit_only:
+                continue
+
+            if unit_col is None and amt_col is None:
+                unit_col = c1
+                amt_col = c2
+            elif unit_col != c1 or amt_col != c2:
+                raise DataValidationError(
+                    f"Data Validation Error: Multiple unit price and amount column pairs detected: "
+                    f"{get_column_letter(unit_col)}/{get_column_letter(amt_col)} and {get_column_letter(c1)}/{get_column_letter(c2)}."
+                )
+
+    return unit_col, amt_col
+
+
+def _assign_greedy_columns(
+    sheet: Worksheet,
+    row_num: int,
+    all_column_candidates: Dict[int, List[Dict[str, Any]]],
+    header_text_columns: set[int],
+    potential_mapping: Dict[str, str],
+    processed_canonicals: set[str],
+) -> Tuple[int, int]:
+    """Greedily assign remaining candidate columns by descending score."""
+    added_score = 0
     header_text_match_count = 0
-    flat_candidates = []
-    for col_num, candidates in all_column_candidates.items():
-        for c in candidates:
-            flat_candidates.append({
-                'score': c['score'],
-                'col_num': col_num,
-                'name': c['name']
-            })
-            
-    # Sort globally by score descending to prioritize high-confidence matches
+    flat_candidates = [
+        {'score': c['score'], 'col_num': col_num, 'name': c['name']}
+        for col_num, candidates in all_column_candidates.items()
+        for c in candidates
+    ]
     flat_candidates.sort(key=lambda x: x['score'], reverse=True)
-    
-    mapped_physical_cols = set()
+
+    mapped_physical_cols: set[int] = set()
     for item in flat_candidates:
         col_num = item['col_num']
         canonical_name = item['name']
         score = item['score']
-        
+
         # If we have already resolved the canonical name (e.g. col_unit_price/col_amount) via tie-breaker,
         # but another column matches it, raise a duplicate validation error.
-        if canonical_name in processed_canonicals and canonical_name in ['col_unit_price', 'col_amount']:
+        if canonical_name in processed_canonicals and canonical_name in ('col_unit_price', 'col_amount'):
             current_mapped_col = potential_mapping.get(canonical_name)
             if current_mapped_col and current_mapped_col != get_column_letter(col_num):
                 cell = sheet.cell(row=row_num, column=col_num)
                 if cell.value is not None and str(cell.value).strip():
-                    from core.data_parser.validation import DataValidationError
                     raise DataValidationError(
                         f"Data Validation Error: Duplicate mapping detected. Column {get_column_letter(col_num)} "
                         f"('{cell.value}') matches '{canonical_name}', which was already mapped to Column {current_mapped_col}."
                     )
-        
+
         if col_num not in mapped_physical_cols and canonical_name not in processed_canonicals:
             potential_mapping[canonical_name] = get_column_letter(col_num)
             processed_canonicals.add(canonical_name)
             mapped_physical_cols.add(col_num)
-            current_row_score += score
+            added_score += score
             if col_num in header_text_columns:
                 header_text_match_count += 1
+
+    return added_score, header_text_match_count
+
+
+@loop_profiler.watch("_process_row")
+def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") -> Tuple[Dict[str, str], int, int]:
+    """
+    Process a single row: scan all columns, score candidates, resolve ties.
+    
+    Returns:
+        Tuple of (column_mapping dict, total_row_score, header_text_match_count).
+        column_mapping: {canonical_name: column_letter, ...}
+        header_text_match_count: number of columns matched via actual header text (not data-pattern-only)
+    """
+    all_column_candidates, header_text_columns = _score_row_candidates(sheet, row_num, parser_mode=parser_mode)
+
+    potential_mapping: Dict[str, str] = {}
+    current_row_score = 0
+    processed_canonicals: set[str] = set()
+
+    unit_col, amt_col = _resolve_price_amount_pair(sheet, row_num)
+    if unit_col is not None and amt_col is not None:
+        potential_mapping['col_unit_price'] = get_column_letter(unit_col)
+        potential_mapping['col_amount'] = get_column_letter(amt_col)
+        processed_canonicals.update(('col_unit_price', 'col_amount'))
+        current_row_score += 10  # Bonus for resolving tie
+        all_column_candidates.pop(unit_col, None)
+        all_column_candidates.pop(amt_col, None)
+
+    greedy_score, header_text_match_count = _assign_greedy_columns(
+        sheet,
+        row_num,
+        all_column_candidates,
+        header_text_columns,
+        potential_mapping,
+        processed_canonicals,
+    )
+    current_row_score += greedy_score
 
     return potential_mapping, current_row_score, header_text_match_count
 
@@ -381,33 +417,188 @@ def find_and_map_smart_headers(sheet: Worksheet, parser_mode: str = "standard") 
             best_result = (row_num, potential_mapping)
 
     if best_result:
-        logging.info(f"[find_and_map_smart_headers] Header row confirmed at {best_result[0]} (score {highest_row_score})")
+        logger.info(f"[find_and_map_smart_headers] Header row confirmed at {best_result[0]} (score {highest_row_score})")
         
         # --- VALIDATE DUPLICATE COL_AMOUNT ---
-        from .validation import validate_no_duplicate_amount_columns
+        from .validation.presence import validate_no_duplicate_amount_columns
         validate_no_duplicate_amount_columns(sheet, best_result[0], best_result[1])
         
         return best_result
 
-    logging.error("[find_and_map_smart_headers] FAILED: No row passed smart validation.")
+    logger.error("[find_and_map_smart_headers] FAILED: No row passed smart validation.")
+    return None
+
+
+_BLANK_STR_TOKENS = frozenset({"nan", "none", "inf", "-inf", "+inf", "infinity", "-infinity", "+infinity"})
+_BLANK_NUM_TOKENS = _BLANK_STR_TOKENS | {"-", "n/a"}
+_INT_FIELDS = frozenset({"col_qty_pcs", "col_pallet_count", "col_qty_header", "row_num"})
+_DATE_FIELDS = frozenset({"col_inv_date", "col_production_date", "col_date_recipt"})
+_CBM_FORMULA_RE = re.compile(r"[*xX]")
+
+
+def _is_nonfinite(val: float | Decimal) -> bool:
+    if isinstance(val, Decimal):
+        return val.is_nan() or val.is_infinite()
+    return math.isnan(val) or math.isinf(val)
+
+
+def _clean_excel_str(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        return str(val)
+    if isinstance(val, float):
+        if _is_nonfinite(val):
+            return None
+        return str(int(val)) if val.is_integer() else str(val)
+    if isinstance(val, Decimal):
+        if _is_nonfinite(val):
+            return None
+        return str(int(val)) if val == val.to_integral_value() else str(val)
+    s = str(val).strip()
+    return None if (not s or s.lower() in _BLANK_STR_TOKENS) else s
+
+
+def _clean_excel_decimal(val: Any) -> Optional[Decimal]:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        raise ValueError("Boolean is not a valid Decimal")
+    if isinstance(val, Decimal):
+        return None if _is_nonfinite(val) else val
+    if isinstance(val, float):
+        return None if _is_nonfinite(val) else Decimal(str(val))
+    if isinstance(val, int):
+        return Decimal(val)
+    if isinstance(val, str):
+        s = val.strip().lstrip("=").strip().replace(",", "").replace("$", "")
+        if not s or s.lower() in _BLANK_NUM_TOKENS:
+            return None
+        d = Decimal(s)
+        return None if _is_nonfinite(d) else d
+    raise ValueError(f"Cannot convert {type(val).__name__} to Decimal")
+
+
+def _clean_excel_int(val: Any) -> Optional[int]:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        raise ValueError("Boolean is not a valid int")
+    if isinstance(val, int):
+        return val
+    if isinstance(val, (float, Decimal)):
+        if _is_nonfinite(val):
+            return None
+        integral = val.is_integer() if isinstance(val, float) else val == val.to_integral_value()
+        if not integral:
+            raise ValueError(f"Expected integer value, got {val!r}")
+        return int(val)
+    if isinstance(val, str):
+        s = val.strip().replace(",", "")
+        if not s or s.lower() in _BLANK_NUM_TOKENS:
+            return None
+        d = Decimal(s)
+        if _is_nonfinite(d):
+            return None
+        if d != d.to_integral_value():
+            raise ValueError(f"Expected integer value, got {val!r}")
+        return int(d)
+    raise ValueError(f"Cannot convert {type(val).__name__} to int")
+
+
+def _clean_excel_date(val: Any) -> Optional[date | str]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    return _clean_excel_str(val)
+
+
+def _clean_cell_for_field(canonical_name: str, cell_value: Any) -> Any:
+    if canonical_name in DECIMAL_FIELDS:
+        return _clean_excel_decimal(cell_value)
+    if canonical_name in _INT_FIELDS:
+        return _clean_excel_int(cell_value)
+    if canonical_name in _DATE_FIELDS:
+        return _clean_excel_date(cell_value)
+    return _clean_excel_str(cell_value)
+
+
+def _is_total_row(sheet: Worksheet, row_num: int, column_mapping: Dict[str, str]) -> bool:
+    """Return True if row_num looks like a summary/total row rather than a data row."""
+    max_col = min(HEADER_SEARCH_COL_RANGE[1] + 1, (sheet.max_column or 30) + 1)
+    po_col = column_mapping.get('col_po')
+    for col_idx in range(HEADER_SEARCH_COL_RANGE[0], max_col):
+        c_val = sheet.cell(row=row_num, column=col_idx).value
+        if isinstance(c_val, str):
+            c_clean = re.sub(r'[\s_]+', '', c_val).upper()
+            if c_clean in _TOTAL_KEYWORDS:
+                po_val = sheet[f"{po_col}{row_num}"].value if po_col else None
+                po_clean = re.sub(r'[\s_]+', '', str(po_val or '')).upper()
+                if not po_val or po_clean in _TOTAL_KEYWORDS:
+                    return True
+    return False
+
+
+def _extract_row(
+    sheet: Worksheet,
+    row_num: int,
+    col_letter_to_canonical: Dict[str, str],
+    parser_mode: str,
+) -> Optional[RawInvoiceRow]:
+    """Extract and validate a single worksheet row into a RawInvoiceRow, or None if empty."""
+    row_dict: Dict[str, Any] = {}
+
+    for col_letter, canonical_name in col_letter_to_canonical.items():
+        cell_value = sheet[f"{col_letter}{row_num}"].value
+        if canonical_name == "col_cbm":
+            raw_cbm = _clean_excel_str(cell_value)
+            if raw_cbm is not None:
+                row_dict["col_cbm_raw"] = raw_cbm
+            if isinstance(cell_value, str) and _CBM_FORMULA_RE.search(cell_value):
+                cbm_val, cleaned_formula = parse_cbm_formula(cell_value)
+                row_dict["col_cbm"] = cbm_val
+                if cleaned_formula is not None:
+                    row_dict["col_cbm_raw"] = cleaned_formula
+            else:
+                row_dict["col_cbm"] = _clean_excel_decimal(cell_value)
+            continue
+
+        if canonical_name == "col_pallet_count" and parser_mode != "summary":
+            if isinstance(cell_value, str) and not cell_value.strip().lstrip("+-").replace(",", "").replace(".", "", 1).isdigit():
+                raw_pallet = _clean_excel_str(cell_value)
+                if raw_pallet is not None and "col_pallet_no" not in row_dict:
+                    row_dict["col_pallet_no"] = raw_pallet
+                row_dict["col_pallet_count"] = None
+            else:
+                row_dict["col_pallet_count"] = _clean_excel_int(cell_value)
+            continue
+
+        row_dict[canonical_name] = _clean_cell_for_field(canonical_name, cell_value)
+
+    if any(v is not None and (not isinstance(v, str) or v.strip() != "") for v in row_dict.values()):
+        row_dict["_row_num"] = row_num
+        return RawInvoiceRow.model_validate(row_dict)
     return None
 
 
 @loop_profiler.watch("extract_multiple_tables")
-def extract_multiple_tables(sheet, header_rows: List[int], column_mapping: Dict[str, str], parser_mode: str = "standard") -> List[List[InvoiceRow]]:
+def extract_multiple_tables(sheet: Worksheet, header_rows: List[int], column_mapping: Dict[str, str], parser_mode: str = "standard") -> List[List[RawInvoiceRow]]:
     """
     Extracts data for multiple tables defined by header_rows using the validated column_mapping.
-    Returns a list of tables. Each table is a list of row dictionaries.
+    Returns a list of tables, each a list of validated RawInvoiceRow objects.
     """
     if not header_rows or not column_mapping:
-        logging.warning("[extract_multiple_tables] No header rows or column mapping provided.")
+        logger.warning("[extract_multiple_tables] No header rows or column mapping provided.")
         return []
 
-    all_tables_data: List[List[InvoiceRow]] = []
+    all_tables_data: List[List[RawInvoiceRow]] = []
     stop_col_letter = column_mapping.get(STOP_EXTRACTION_ON_EMPTY_COLUMN)
     prefix = "[extract_multiple_tables]"
 
-    logging.debug(f"{prefix} Starting extraction for {len(header_rows)} tables: {header_rows} (Row List Format)")
+    logger.debug(f"{prefix} Starting extraction for {len(header_rows)} tables: {header_rows} (Row List Format)")
 
     for i, header_row in enumerate(header_rows):
         table_index = i + 1
@@ -425,80 +616,60 @@ def extract_multiple_tables(sheet, header_rows: List[int], column_mapping: Dict[
             all_tables_data.append([])
             continue
 
-        logging.debug(f"{prefix} Table {table_index}: Extracting Data Rows {start_data_row} to {end_data_row - 1}")
-        current_table_data: List[InvoiceRow] = []
+        logger.debug(f"{prefix} Table {table_index}: Extracting Data Rows {start_data_row} to {end_data_row - 1}")
+        current_table_data: List[RawInvoiceRow] = []
 
         # HOISTED: These never change per-row — build once per table
         col_letter_to_canonical = {v: k for k, v in column_mapping.items()}
         
+        stopped_early = False
         for current_row in range(start_data_row, end_data_row):
             tick("extract_multiple_tables", sub="rows_iterated")
             if stop_col_letter:
                 stop_cell_value = sheet[f"{stop_col_letter}{current_row}"].value
                 if stop_cell_value is None or (isinstance(stop_cell_value, str) and not stop_cell_value.strip()):
-                    logging.debug(f"{prefix} Stopping extraction for Table {table_index} at row {current_row}: Empty cell in stop column '{STOP_EXTRACTION_ON_EMPTY_COLUMN}'.")
+                    logger.debug(f"{prefix} Stopping extraction for Table {table_index} at row {current_row}: Empty cell in stop column '{STOP_EXTRACTION_ON_EMPTY_COLUMN}'.")
+                    stopped_early = True
                     break
 
-            TOTAL_KEYWORDS = {"合计", "总计", "小计", "GRANDTOTAL", "TOTAL", "SUBTOTAL"}
-            total_detected = False
-            for col_idx in range(HEADER_SEARCH_COL_RANGE[0], min(HEADER_SEARCH_COL_RANGE[1] + 1, (sheet.max_column or 30) + 1)):
-                c_val = sheet.cell(row=current_row, column=col_idx).value
-                if isinstance(c_val, str):
-                    c_clean = re.sub(r'[\s_]+', '', c_val).upper()
-                    if c_clean in TOTAL_KEYWORDS:
-                        po_col = column_mapping.get('col_po')
-                        po_val = sheet[f"{po_col}{current_row}"].value if po_col else None
-                        po_clean = re.sub(r'[\s_]+', '', str(po_val or '')).upper()
-                        if not po_val or po_clean in TOTAL_KEYWORDS:
-                            total_detected = True
-                            break
-            if total_detected:
-                logging.info(f"{prefix} Stopping extraction for Table {table_index} at row {current_row}: Total row detected.")
+            if _is_total_row(sheet, current_row, column_mapping):
+                logger.info(f"{prefix} Stopping extraction for Table {table_index} at row {current_row}: Total row detected.")
+                stopped_early = True
                 break
 
-            row_dict: Dict[str, Any] = {}
+            extracted_row = _extract_row(sheet, current_row, col_letter_to_canonical, parser_mode)
+            if extracted_row is not None:
+                current_table_data.append(extracted_row)
 
-            for col_letter, canonical_name in col_letter_to_canonical.items():
-                cell_value = sheet[f"{col_letter}{current_row}"].value
-                # Convert raw floats to Decimal immediately via str() to avoid
-                # IEEE 754 imprecision (e.g. 299.2 stored as 299.20000000000005).
-                if isinstance(cell_value, float):
-                    processed_value = Decimal(str(cell_value))
-                elif isinstance(cell_value, str):
-                    processed_value = cell_value.strip()
-                else:
-                    processed_value = cell_value
-                if parser_mode == "summary" and canonical_name == 'col_pallet_count' and processed_value is not None:
-                    try:
-                        if isinstance(processed_value, (float, Decimal)):
-                            if float(processed_value).is_integer():
-                                processed_value = int(processed_value)
-                        elif isinstance(processed_value, str) and processed_value.strip():
-                            num_pc = float(processed_value.replace(',', '').strip())
-                            processed_value = int(num_pc) if num_pc.is_integer() else num_pc
-                    except (ValueError, TypeError, OverflowError):
-                        pass
-                row_dict[canonical_name] = processed_value
-                if canonical_name == 'col_cbm' and cell_value is not None:
-                    row_dict['col_cbm_raw'] = cell_value.strip() if isinstance(cell_value, str) else cell_value
-            
-            # Additional logic to skip completely empty rows (optional but good practice)
-            if any(v is not None and (not isinstance(v, str) or v.strip() != "") for v in row_dict.values()):
-                row_dict['_row_num'] = current_row
-                current_table_data.append(InvoiceRow.from_raw_dict(row_dict))
+        if not stopped_early and end_data_row < max_possible_end_row:
+            next_row = end_data_row
+            next_stop_val = sheet[f"{stop_col_letter}{next_row}"].value if stop_col_letter else None
+            stop_col_blank = bool(
+                stop_col_letter
+                and (next_stop_val is None or (isinstance(next_stop_val, str) and not next_stop_val.strip()))
+            )
+            if (
+                not stop_col_blank
+                and not _is_total_row(sheet, next_row, column_mapping)
+                and _extract_row(sheet, next_row, col_letter_to_canonical, parser_mode) is not None
+            ):
+                raise DataValidationError(
+                    f"Table {table_index} exceeds maximum scan limit of {MAX_DATA_ROWS_TO_SCAN} rows "
+                    f"(additional data found at row {next_row})."
+                )
 
         # Normalize pallet count format IMMEDIATELY upon extraction so all downstream JSON output has 1/0 boundaries
         if current_table_data and parser_mode != "summary":
             data_processor.normalize_pallet_count(current_table_data)
 
         all_tables_data.append(current_table_data)
-        logging.debug(f"{prefix} Successfully stored {len(current_table_data)} rows for Table Index {table_index}.")
+        logger.debug(f"{prefix} Successfully stored {len(current_table_data)} rows for Table Index {table_index}.")
         
     # Format pallet counts to "x-y" display format in-place across all extracted tables
     if all_tables_data and parser_mode != "summary":
         total_pallets = sum(
-            sum(row.get('col_pallet_count', 0) for row in table)
-            for table in all_tables_data if isinstance(table, list)
+            sum((row.col_pallet_count or 0) for row in table)
+            for table in all_tables_data
         )
         data_processor.format_pallet_counts_to_xy(all_tables_data, total_pallets)
         
@@ -506,53 +677,50 @@ def extract_multiple_tables(sheet, header_rows: List[int], column_mapping: Dict[
 
 
 @loop_profiler.watch("find_all_header_rows")
-def find_all_header_rows(sheet, search_pattern, row_range, col_range, start_after_row: int = 0, parser_mode: str = "standard") -> List[int]:
+def find_all_header_rows(
+    sheet: Worksheet,
+    row_range: Tuple[int, int],
+    start_after_row: int = 0,
+    parser_mode: str = "standard",
+) -> List[int]:
     """
     Finds all 1-indexed row numbers containing a header.
     Utilizes the smart _process_row logic to prevent false positives from generic data matching.
     """
-    from .validation import DataValidationError
-    found_rows: set[int] = set()
-    try:
-        start_row = max(row_range[0], start_after_row + 1)
-        max_row_to_search = min(row_range[1], sheet.max_row)
+    from .validation.presence import validate_no_duplicate_amount_columns
 
-        if start_row > max_row_to_search:
-             return []
+    start_row = max(row_range[0], start_after_row + 1)
+    max_row_to_search = min(row_range[1], sheet.max_row)
 
-        logging.debug(
-            f"[find_all_header_rows] Searching for additional headers using smart row scoring "
-            f"in rows {start_row}-{max_row_to_search}"
-        )
-
-        for r_idx in range(start_row, max_row_to_search + 1):
-            if r_idx + 1 > sheet.max_row:
-                continue
-            tick("find_all_header_rows", sub="rows_scanned")
-            # Reuse the smart logic that checks for multiple mapped columns
-            potential_mapping, score, header_text_matches = _process_row(sheet, r_idx, parser_mode=parser_mode)
-            
-            # A valid header row must have:
-            # - At least 3 recognizable column mappings
-            # - A decent total score
-            # - At least 2 columns matched via actual header TEXT (not just data-pattern-only)
-            #   This prevents data rows (with pallet IDs, CBM patterns, etc.) from being
-            #   falsely detected as header rows.
-            if len(potential_mapping) >= 3 and score >= 15 and header_text_matches >= 2:
-                # Validate duplicate col_amount columns
-                from .validation import validate_no_duplicate_amount_columns
-                validate_no_duplicate_amount_columns(sheet, r_idx, potential_mapping)
-                found_rows.add(r_idx)
-        
-        if not found_rows:
-            return []
-
-        header_rows = sorted(list(found_rows))
-        logging.info(f"[find_all_header_rows] Found {len(header_rows)} additional header rows at: {header_rows}")
-        return header_rows
-
-    except DataValidationError:
-        raise
-    except Exception as e:
-        logging.error(f"[find_all_header_rows] Error finding header rows: {e}", exc_info=True)
+    if start_row > max_row_to_search:
         return []
+
+    logger.debug(
+        f"[find_all_header_rows] Searching for additional headers using smart row scoring "
+        f"in rows {start_row}-{max_row_to_search}"
+    )
+
+    found_rows: set[int] = set()
+    for r_idx in range(start_row, max_row_to_search + 1):
+        if r_idx + 1 > sheet.max_row:
+            continue
+        tick("find_all_header_rows", sub="rows_scanned")
+        # Reuse the smart logic that checks for multiple mapped columns
+        potential_mapping, score, header_text_matches = _process_row(sheet, r_idx, parser_mode=parser_mode)
+        
+        # A valid header row must have:
+        # - At least 3 recognizable column mappings
+        # - A decent total score
+        # - At least 2 columns matched via actual header TEXT (not just data-pattern-only)
+        #   This prevents data rows (with pallet IDs, CBM patterns, etc.) from being
+        #   falsely detected as header rows.
+        if len(potential_mapping) >= 3 and score >= 15 and header_text_matches >= 2:
+            validate_no_duplicate_amount_columns(sheet, r_idx, potential_mapping)
+            found_rows.add(r_idx)
+    
+    if not found_rows:
+        return []
+
+    header_rows = sorted(found_rows)
+    logger.info(f"[find_all_header_rows] Found {len(header_rows)} additional header rows at: {header_rows}")
+    return header_rows

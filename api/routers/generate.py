@@ -2,6 +2,7 @@ import logging
 import json
 import os
 import tempfile
+from decimal import Decimal
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -40,7 +41,7 @@ class GenerateRequest(BaseModel):
     generate_item_merged: bool = False
     targets: Optional[List[TargetItem]] = None
     price_adjustment: Optional[List[List[Any]]] = None
-    global_unit_price: Optional[float] = None  # For 'net' pricing mode (shipping lists)
+    global_unit_price: Optional[Decimal] = None  # For 'net' pricing mode (shipping lists)
     pricing_net_weight: bool = False
     auto_fit: bool = True
     split_sheets: bool = False
@@ -96,16 +97,19 @@ def generate_invoice(request: GenerateRequest):
                 AdjustmentService.apply_net_weight_pricing(doc, request.global_unit_price)
 
         # Always rebuild fresh aggregations and footers from detail_rows to prevent adjustment stacking
+        pricing_column = "col_net" if doc.metadata.pricing_net_weight else "col_qty_sf"
         doc.aggregations = Aggregations.model_validate(build_aggregations(
             data=doc.detail_rows,
             decimals_map=doc.customer_decimals,
             chunk_size=doc.metadata.DAF_chunk_size,
             item_separator=doc.metadata.DAF_intra_separator,
             line_separator=doc.metadata.DAF_inter_separator,
+            pricing_column=pricing_column,
         ))
         doc.footer_data = calculate_all_footers(
             processed_tables=doc.detail_tables,
             decimals_map=doc.customer_decimals,
+            pricing_column=pricing_column,
         )
         doc.price_adjustment = []
 
