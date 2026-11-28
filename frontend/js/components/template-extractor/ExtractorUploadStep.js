@@ -1,4 +1,4 @@
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { useTemplateExtractorStore } from '../../stores/templateExtractorStore.js';
 
 export default {
@@ -170,6 +170,12 @@ export default {
                                 </p>
                             </div>
                             <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                                <button
+                                    type="button"
+                                    @click="openRenamePrompt(store.rawFile)"
+                                    class="px-3 py-1.5 text-xs font-medium text-blue-300 hover:text-white bg-blue-950/60 hover:bg-blue-600 border border-blue-700/60 rounded-md transition-colors">
+                                    Rename
+                                </button>
                                 <button 
                                     type="button" 
                                     @click="triggerFileInput"
@@ -317,6 +323,68 @@ export default {
                     </button>
                 </div>
             </div>
+
+            <teleport to="body">
+                <div
+                    v-if="showRenameModal"
+                    class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+                    @click.self="cancelRename"
+                >
+                    <div class="w-full max-w-lg bg-slate-800 border border-slate-700 rounded-xl shadow-2xl p-5 space-y-4 text-slate-200">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-100 m-0">Rename Uploaded File</h3>
+                            <p class="text-xs text-slate-400 mt-1 mb-0">Press Enter to keep the original name, or remove unwanted parts before analyzing.</p>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label class="block text-xs font-medium text-slate-300">Filename</label>
+                            <div class="flex items-center gap-2">
+                                <input
+                                    ref="renameInputRef"
+                                    type="text"
+                                    v-model="renameStem"
+                                    @input="renameError = ''"
+                                    @keydown.enter="onRenameEnter"
+                                    @keydown.esc="cancelRename"
+                                    class="flex-1 bg-slate-900 border border-slate-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg px-3 py-2 text-sm font-mono text-slate-100 focus:outline-none"
+                                    placeholder="Enter filename"
+                                />
+                                <span v-if="renameExt" class="px-2.5 py-2 bg-slate-950 border border-slate-700 rounded-lg font-mono text-xs text-slate-400 shrink-0">
+                                    {{ renameExt }}
+                                </span>
+                            </div>
+                            <p v-if="renameError" class="text-xs text-rose-400 m-0">{{ renameError }}</p>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-700/70">
+                            <button
+                                type="button"
+                                @click="resetRenameToOriginal"
+                                :disabled="renameStem === renameOriginalStem"
+                                class="px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                                Reset to Original
+                            </button>
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    @click="cancelRename"
+                                    class="px-3.5 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-xs font-semibold transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="confirmRename"
+                                    class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors"
+                                >
+                                    Confirm &amp; Analyze
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </teleport>
         </div>
     `,
     setup() {
@@ -326,6 +394,82 @@ export default {
         const activeTab = ref('upload');
         const fileInputRef = ref(null);
         const isDragging = ref(false);
+        const showRenameModal = ref(false);
+        const pendingUploadFile = ref(null);
+        const renameStem = ref('');
+        const renameOriginalStem = ref('');
+        const renameExt = ref('');
+        const renameError = ref('');
+        const renameInputRef = ref(null);
+
+        const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/;
+
+        const splitFilename = (filename) => {
+            const dotIdx = filename.lastIndexOf('.');
+            if (dotIdx <= 0) {
+                return { stem: filename, ext: '' };
+            }
+            return { stem: filename.slice(0, dotIdx), ext: filename.slice(dotIdx) };
+        };
+
+        const openRenamePrompt = async (file) => {
+            if (!file) return;
+            const { stem, ext } = splitFilename(file.name);
+            pendingUploadFile.value = file;
+            renameStem.value = stem;
+            renameOriginalStem.value = stem;
+            renameExt.value = ext;
+            renameError.value = '';
+            showRenameModal.value = true;
+            await nextTick();
+            if (renameInputRef.value) {
+                renameInputRef.value.focus();
+                renameInputRef.value.setSelectionRange(stem.length, stem.length);
+            }
+        };
+
+        const resetRenameToOriginal = () => {
+            renameStem.value = renameOriginalStem.value;
+            renameError.value = '';
+            renameInputRef.value?.focus();
+        };
+
+        const cancelRename = () => {
+            showRenameModal.value = false;
+            pendingUploadFile.value = null;
+            renameError.value = '';
+        };
+
+        const confirmRename = () => {
+            if (!pendingUploadFile.value) return;
+            const trimmed = renameStem.value.trim();
+            if (!trimmed) {
+                renameError.value = 'Filename cannot be empty.';
+                return;
+            }
+            if (INVALID_FILENAME_CHARS.test(trimmed)) {
+                renameError.value = 'Filename cannot contain <>:"/\\|?* characters.';
+                return;
+            }
+            const sourceFile = pendingUploadFile.value;
+            const finalName = `${trimmed}${renameExt.value}`;
+            const finalFile = finalName !== sourceFile.name
+                ? new File([sourceFile], finalName, { type: sourceFile.type, lastModified: sourceFile.lastModified })
+                : sourceFile;
+
+            showRenameModal.value = false;
+            pendingUploadFile.value = null;
+            renameError.value = '';
+
+            store.setRawFile(finalFile);
+            store.analyzeFiles();
+        };
+
+        const onRenameEnter = (event) => {
+            if (event.isComposing) return;
+            event.preventDefault();
+            confirmRename();
+        };
 
         const filteredFiles = computed(() => {
             const q = (store.fileSearchQuery || '').trim().toLowerCase();
@@ -416,14 +560,14 @@ export default {
                 if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {
                     return;
                 }
-                store.setRawFile(file);
+                openRenamePrompt(file);
             }
         };
 
         const onFileChange = (event) => {
             const file = event.target.files?.[0];
             if (file) {
-                store.setRawFile(file);
+                openRenamePrompt(file);
             }
         };
 
@@ -447,6 +591,17 @@ export default {
             activeTab,
             fileInputRef,
             isDragging,
+            showRenameModal,
+            renameStem,
+            renameOriginalStem,
+            renameExt,
+            renameError,
+            renameInputRef,
+            openRenamePrompt,
+            resetRenameToOriginal,
+            cancelRename,
+            confirmRename,
+            onRenameEnter,
             filteredFiles,
             activeFilename,
             selectedFileSize,

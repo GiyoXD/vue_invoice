@@ -1,11 +1,22 @@
-import { createApp, ref } from 'vue';
+import { createApp, ref, onMounted, onUnmounted } from 'vue';
 import { createPinia } from 'pinia';
-import GeneratorView from './views/Generator.js?v=7';
+import GeneratorView from './views/Generator.js?v=8';
 import InspectorView from './views/Inspector.js?v=6';
-import TemplateExtractorView from './views/TemplateExtractor.js?v=10';
+import TemplateExtractorView from './views/TemplateExtractor.js?v=11';
 import TemplateInspectorView from './views/TemplateInspector.js?v=10';
 import LogViewerView from './views/LogViewer.js?v=6';
 import ExportDataView from './views/ExportData.js?v=6';
+
+const NAV_ITEMS = Object.freeze([
+    { id: 'home', label: '⚡ Generator', shortcut: '1', code: 'Digit1' },
+    { id: 'inspector', label: '🔍 Inspector', shortcut: '2', code: 'Digit2' },
+    { id: 'export', label: '📦 Export', shortcut: '3', code: 'Digit3' },
+    { id: 'template_inspector', label: '📐 Templates', shortcut: '4', code: 'Digit4' },
+    { id: 'extractor', label: '✨ New Template', shortcut: '5', code: 'Digit5' },
+    { id: 'logs', label: '📋 Logs', shortcut: '6', code: 'Digit6' }
+]);
+
+const SHORTCUT_TO_VIEW = new Map(NAV_ITEMS.map((item) => [item.code, item.id]));
 
 const App = {
     components: {
@@ -20,12 +31,21 @@ const App = {
         <div class="max-w-[1600px] mx-auto px-6 py-6 fade-in min-h-screen flex flex-col">
             <!-- Navigation -->
             <div class="flex gap-4 p-4 bg-slate-800/80 backdrop-blur-md border border-slate-700/50 shadow-2xl rounded-2xl mb-8 overflow-x-auto custom-scrollbar flex-shrink-0 justify-center">
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'home' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'home'">⚡ Generator</button>
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'inspector' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'inspector'">🔍 Inspector</button>
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'export' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'export'">📦 Export</button>
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'template_inspector' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'template_inspector'">📐 Templates</button>
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'extractor' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'extractor'">✨ New Template</button>
-                <button class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap" :class="currentView === 'logs' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'" @click="currentView = 'logs'">📋 Logs</button>
+                <button
+                    v-for="item in navItems"
+                    :key="item.id"
+                    type="button"
+                    class="px-6 py-3 font-medium rounded-xl transition-all whitespace-nowrap inline-flex items-center gap-2"
+                    :class="currentView === item.id ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'bg-slate-700/50 hover:bg-slate-600/80 text-slate-300'"
+                    :title="\`Alt+\${item.shortcut}\`"
+                    @click="switchView(item.id)"
+                >
+                    <span>{{ item.label }}</span>
+                    <kbd
+                        class="px-1.5 py-0.5 text-[10px] font-mono rounded border"
+                        :class="currentView === item.id ? 'bg-blue-700/60 border-blue-400/40 text-blue-100' : 'bg-slate-800/70 border-slate-600/60 text-slate-400'"
+                    >Alt+{{ item.shortcut }}</kbd>
+                </button>
             </div>
 
             <!-- HOME VIEW: Generator -->
@@ -72,7 +92,28 @@ const App = {
             }
         };
 
+        const handleKeydown = (event) => {
+            if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat || event.isComposing) {
+                return;
+            }
+            const targetView = SHORTCUT_TO_VIEW.get(event.code);
+            if (!targetView) {
+                return;
+            }
+            event.preventDefault();
+            switchView(targetView);
+        };
+
+        onMounted(() => {
+            window.addEventListener('keydown', handleKeydown);
+        });
+
+        onUnmounted(() => {
+            window.removeEventListener('keydown', handleKeydown);
+        });
+
         return {
+            navItems: NAV_ITEMS,
             currentView,
             switchView,
             inspectorRef

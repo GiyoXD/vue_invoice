@@ -1,5 +1,5 @@
 import { useTemplateExtractorStore } from '../stores/templateExtractorStore.js';
-import ExtractorUploadStep from '../components/template-extractor/ExtractorUploadStep.js';
+import ExtractorUploadStep from '../components/template-extractor/ExtractorUploadStep.js?v=20261128';
 import ExtractorMappingStep from '../components/template-extractor/ExtractorMappingStep.js';
 import ExtractorSuccessStep from '../components/template-extractor/ExtractorSuccessStep.js';
 import GlobalMappingsManager from '../components/template-extractor/GlobalMappingsManager.js';

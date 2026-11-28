@@ -483,6 +483,7 @@ export const useGeneratorStore = defineStore('generator', () => {
 
             if (response.ok) {
                 applyUploadResult(data);
+                await fetchSourceFiles();
             } else {
                 uploadError.value = {
                     message: data.error || 'Upload failed',
@@ -490,6 +491,9 @@ export const useGeneratorStore = defineStore('generator', () => {
                     traceback: data.traceback || null
                 };
                 uploadStatus.value = null;
+                if (response.status === 422 || response.status === 500) {
+                    await fetchSourceFiles();
+                }
             }
         } catch (error) {
             uploadError.value = {

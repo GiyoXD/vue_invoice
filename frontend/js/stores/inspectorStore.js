@@ -95,8 +95,9 @@ export const useInspectorStore = defineStore('inspector', () => {
             pallets = items.filter(it => !it.is_adjustment && extractDimsFromItem(it) !== null).length || items.filter(it => !it.is_adjustment).length;
         }
 
-        const rawItems = (data?.detail_tables || []).flat();
-        const rawSum = rawItems.reduce((acc, it) => acc + (Number(it.col_amount) || 0), 0);
+        // Pre-adjustment invoice total: standard rows keep their original amount when adjusted.
+        const standardRows = data?.aggregations?.standard || [];
+        const rawSum = standardRows.reduce((acc, it) => acc + (Number(it.col_amount_original ?? it.col_amount) || 0), 0);
         const gtAmount = Number(gt.col_amount || 0);
 
         const isAlreadyAdjusted = Boolean(
