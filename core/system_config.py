@@ -95,13 +95,41 @@ class SystemConfig:
         """For backward compatibility - points to bundled_dir since configs are now co-located."""
         return self.bundled_dir
 
+    def _default_local_app_data_dir(self) -> Path:
+        """Resolve the per-user application data directory."""
+        local_app_data = os.getenv("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "VueInvoiceManager"
+        xdg_data_home = os.getenv("XDG_DATA_HOME")
+        if xdg_data_home:
+            return Path(xdg_data_home) / "VueInvoiceManager"
+        return Path.home() / ".local" / "share" / "VueInvoiceManager"
+
     @property
     def output_dir(self) -> Path:
         return self._resolve_path("output_dir", "storage/generated", env_key="OUTPUT_DIR")
 
     @property
     def temp_uploads_dir(self) -> Path:
-        return self._resolve_path("temp_uploads", "storage/uploads", env_key="TEMP_UPLOADS_DIR")
+        """Base directory for temporary uploads; defaults to Local AppData."""
+        if os.getenv("TEMP_UPLOADS_DIR"):
+            return self._resolve_path("temp_uploads", "storage/uploads", env_key="TEMP_UPLOADS_DIR")
+        return (self._default_local_app_data_dir() / "temp_uploads").resolve()
+
+    @property
+    def invoice_uploads_dir(self) -> Path:
+        """Temporary upload directory for invoice generator source Excel files."""
+        return self.temp_uploads_dir / "invoice"
+
+    @property
+    def blueprint_uploads_dir(self) -> Path:
+        """Temporary upload directory for blueprint scanner/template Excel files."""
+        return self.temp_uploads_dir / "blueprint"
+
+    @property
+    def processed_dir(self) -> Path:
+        """Permanent directory for processed invoice JSON files awaiting review."""
+        return self._resolve_path("processed_dir", "storage/processed", env_key="PROCESSED_DIR")
         
     @property
     def run_log_dir(self) -> Path:

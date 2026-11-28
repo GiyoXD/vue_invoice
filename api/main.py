@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -9,17 +11,37 @@ from pathlib import Path
 from core.system_config import sys_config
 from core.logger_config import setup_logging
 from core.database import db_manager
+from core.utils.storage import TempFileStorage
 
 setup_logging(log_dir=sys_config.run_log_dir)
 
 logger = logging.getLogger(__name__)
 
 
+async def _periodic_temp_cleanup(interval_seconds: int = 3600) -> None:
+    """Periodically sweep expired files from invoice and blueprint temp upload dirs."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(TempFileStorage.cleanup_temp_uploads)
+        except Exception as e:
+            logger.warning(f"Periodic temp upload cleanup failed: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    sys_config.temp_uploads_dir.mkdir(parents=True, exist_ok=True)
+    sys_config.invoice_uploads_dir.mkdir(parents=True, exist_ok=True)
+    sys_config.blueprint_uploads_dir.mkdir(parents=True, exist_ok=True)
+    sys_config.processed_dir.mkdir(parents=True, exist_ok=True)
+    TempFileStorage.cleanup_temp_uploads()
     db_manager.init_db()
-    yield
+    cleanup_task: asyncio.Task[None] = asyncio.create_task(_periodic_temp_cleanup())
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await cleanup_task
 
 
 # 2. Create FastAPI App

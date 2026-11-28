@@ -48,7 +48,7 @@ def get_source_folder(db: Session) -> Path:
     except Exception as e:
         logger.warning(f"Failed to load source_files_folder setting: {e}")
     
-    fallback = sys_config.temp_uploads_dir
+    fallback = sys_config.invoice_uploads_dir
     fallback.mkdir(parents=True, exist_ok=True)
     return fallback
 
@@ -346,8 +346,7 @@ def process_existing_file(req: ProcessExistingRequest, db: Session = Depends(get
         )
 
     try:
-        upload_dir = sys_config.temp_uploads_dir
-        json_output_dir = upload_dir / "processed"
+        json_output_dir = sys_config.processed_dir
         json_output_dir.mkdir(parents=True, exist_ok=True)
 
         json_path, identifier = orchestrator.process_excel_to_json(
@@ -420,8 +419,7 @@ def upload_excel(
         buffer = io.BytesIO(file_bytes)
             
         # Process to JSON using Orchestrator
-        upload_dir = sys_config.temp_uploads_dir
-        json_output_dir = upload_dir / "processed"
+        json_output_dir = sys_config.processed_dir
         json_output_dir.mkdir(parents=True, exist_ok=True)
 
         json_path, identifier = orchestrator.process_excel_to_json(
