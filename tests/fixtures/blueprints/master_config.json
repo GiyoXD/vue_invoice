@@ -1,0 +1,595 @@
+{
+  "_meta": {
+    "config_version": "2.2_strict_mode",
+    "customer": "JF",
+    "created": "2025-12-20",
+    "description": "Strict Mode (Zero-Config) - Auto-mapped Packing List",
+    "decimals": {
+      "col_amount": 2,
+      "col_qty_sf": 2,
+      "col_unit_price": 2,
+      "col_net": 2,
+      "col_gross": 2,
+      "col_cbm": 2
+    },
+    "data_preparation_module_hint": {
+      "priority": [
+        "po"
+      ],
+      "numbers_per_group_by_po": 7
+    }
+  },
+  "processing": {
+    "Invoice": "aggregation",
+    "Contract": "aggregation",
+    "Packing list": "processed_tables_multi"
+  },
+  "styling_bundle": {
+    "_comment": "Centralized styling - all styles explicit per sheet (no inheritance due to inconsistent styling across invoices)",
+    "defaults": {
+      "borders": {
+        "_comment": "Border configuration - same for all sheets",
+        "default_border": "full_grid",
+        "default_style": "thin",
+        "exceptions": {
+          "col_static": "side_only"
+        }
+      }
+    },
+    "Invoice": {
+      "_comment": "ID-driven styling with columns + row_contexts",
+      "columns": {
+        "col_static": {
+          "format": "@",
+          "alignment": "center"
+        },
+        "col_po": {
+          "format": "@",
+          "alignment": "center"
+        },
+        "col_item": {
+          "format": "@",
+          "alignment": "center"
+        },
+        "col_desc": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_qty_sf": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_unit_price": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_amount": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        }
+      },
+      "row_contexts": {
+        "header": {
+          "bold": true,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "data": {
+          "bold": false,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "footer": {
+          "bold": true,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        }
+      },
+      "row_heights": {
+        "header": 35,
+        "data": 35,
+        "footer": 35
+      }
+    },
+    "Contract": {
+      "_comment": "ID-driven styling with columns + row_contexts",
+      "columns": {
+        "col_no": {
+          "format": "@",
+          "alignment": "center"
+        },
+        "col_item": {
+          "format": "@",
+          "alignment": "center"
+        },
+        "col_qty_sf": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_unit_price": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_amount": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        }
+      },
+      "row_contexts": {
+        "header": {
+          "bold": true,
+          "font_size": 16,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "data": {
+          "bold": false,
+          "font_size": 14,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "footer": {
+          "bold": true,
+          "font_size": 16,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        }
+      },
+      "row_heights": {
+        "header": 36,
+        "data": 30,
+        "footer": 36
+      }
+    },
+    "Packing list": {
+      "_comment": "ID-driven styling with columns + row_contexts",
+      "columns": {
+        "col_static": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_po": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_item": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_desc": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_qty_header": {
+          "format": "@",
+          "alignment": "center",
+          "wrap_text": true
+        },
+        "col_qty_pcs": {
+          "format": "#,##0",
+          "alignment": "center"
+        },
+        "col_qty_sf": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_net": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_gross": {
+          "format": "#,##0.00",
+          "alignment": "center"
+        },
+        "col_cbm": {
+          "format": "0.00",
+          "alignment": "center"
+        }
+      },
+      "row_contexts": {
+        "header": {
+          "bold": true,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "data": {
+          "bold": false,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        },
+        "footer": {
+          "bold": true,
+          "font_size": 12,
+          "font_name": "Times New Roman",
+          "border_style": "thin"
+        }
+      },
+      "row_heights": {
+        "header": 27,
+        "data": 27,
+        "footer": 27
+      }
+    }
+  },
+  "layout_bundle": {
+    "_comment": "Layout configuration - structure, data flow, content, and footer rules",
+    "defaults": {
+      "_comment": "Shared mappings inherited by all sheets. Per-sheet mappings override these.",
+      "data_flow": {
+        "mappings": {
+          "col_unit_sf": {
+            "fallback": "SF"
+          },
+          "col_po": {},
+          "col_item": {},
+          "col_desc": {
+            "fallback": ""
+          },
+          "col_qty_sf": {},
+          "col_unit_price": {
+            "formula": {
+              "daf": "{col_amount} / {col_qty_sf}",
+              "custom": "{col_amount} / {col_qty_sf}",
+              "item_merged": "{col_amount} / {col_qty_sf}"
+            }
+          },
+          "col_amount": {
+            "formula": {
+              "standard": "{col_qty_sf} * {col_unit_price}"
+            }
+          },
+          "col_sqm": {
+            "formula": {
+              "standard": "{col_qty_sf} * 0.092903",
+              "daf": "{col_qty_sf} * 0.092903",
+              "custom": "{col_qty_sf} * 0.092903",
+              "item_merged": "{col_qty_sf} * 0.092903"
+            }
+          }
+        }
+      },
+      "footer": {
+        "sum_cols": [
+          "col_qty_pcs",
+          "col_qty_sf",
+          "col_amount",
+          "col_net",
+          "col_gross",
+          "col_cbm",
+          "col_sqm"
+        ]
+      }
+    },
+    "Invoice": {
+      "_sections": [
+        "structure",
+        "data_flow",
+        "static_payload",
+        "footer"
+      ],
+      "structure": {
+        "header_row": 21,
+        "columns": [
+          {
+            "id": "col_static",
+            "header": "Mark & Nº",
+            "width": 24.71
+          },
+          {
+            "id": "col_po",
+            "header": "P.O Nº",
+            "width": 17
+          },
+          {
+            "id": "col_item",
+            "header": "ITEM Nº",
+            "width": 22.14
+          },
+          {
+            "id": "col_desc",
+            "header": "Description",
+            "width": 26
+          },
+          {
+            "id": "col_qty_sf",
+            "header": "Quantity(SF)",
+            "format": "#,##0.00",
+            "width": 15
+          },
+          {
+            "id": "col_unit_price",
+            "header": "Unit price (USD)",
+            "format": "#,##0.00",
+            "width": 15
+          },
+          {
+            "id": "col_amount",
+            "header": "Amount (USD)",
+            "format": "#,##0.00",
+            "width": 18
+          }
+        ]
+      },
+      "data_flow": {
+        "_comment": "Inherits from defaults. Only overrides go here.",
+        "mappings": {}
+      },
+      "static_payload": {
+        "col_static": [
+          "VENDOR#:",
+          "Des: {col_desc_fallback}",
+          "MADE IN CAMBODIA"
+        ]
+      },
+      "footer": {
+        "sum_cols": [
+          "col_qty_sf",
+          "col_amount",
+          "col_sqm"
+        ],
+        "merge_rules": [],
+        "add_ons": {
+          "before_footer": {
+            "enabled": false,
+            "column_id": "col_po",
+            "text": ""
+          },
+          "weight_summary": {
+            "enabled": true,
+            "label_col_id": "col_po",
+            "value_col_id": "col_item",
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          },
+          "leather_summary": {
+            "enabled": false,
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          }
+        },
+        "footer_cells": [
+          [
+            "TOTAL OF:",
+            "col_po"
+          ],
+          [
+            "{pallet_count} PALLET{multiple}",
+            "col_item"
+          ]
+        ]
+      }
+    },
+    "Contract": {
+      "_sections": [
+        "structure",
+        "data_flow",
+        "footer"
+      ],
+      "structure": {
+        "header_row": 15,
+        "columns": [
+          {
+            "id": "col_no",
+            "header": "No.",
+            "width": 14
+          },
+          {
+            "id": "col_item",
+            "header": "ITEM N\u00ba",
+            "width": 27
+          },
+          {
+            "id": "col_qty_sf",
+            "header": "Quantity(SF)",
+            "format": "#,##0.00",
+            "width": 27
+          },
+          {
+            "id": "col_unit_price",
+            "header": "Unit Price(USD)",
+            "format": "#,##0.00",
+            "width": 28
+          },
+          {
+            "id": "col_amount",
+            "header": "Total value(USD)",
+            "format": "#,##0.00",
+            "width": 47
+          }
+        ]
+      },
+      "data_flow": {
+        "_comment": "Inherits from defaults. Only overrides go here.",
+        "mappings": {}
+      },
+      "footer": {
+        "sum_cols": [
+          "col_qty_sf",
+          "col_amount",
+          "col_sqm"
+        ],
+        "merge_rules": [],
+        "add_ons": {
+          "weight_summary": {
+            "enabled": false,
+            "label_col_id": "col_no",
+            "value_col_id": "col_item",
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          },
+          "leather_summary": {
+            "enabled": false,
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          }
+        },
+        "footer_cells": [
+          [
+            "TOTAL OF:",
+            "col_no"
+          ]
+        ]
+      }
+    },
+    "Packing list": {
+      "_sections": [
+        "structure",
+        "data_flow",
+        "static_payload",
+        "footer"
+      ],
+      "structure": {
+        "header_row": 21,
+        "columns": [
+          {
+            "id": "col_static",
+            "header": "Mark & N\u00ba",
+            "rowspan": 2,
+            "colspan": 1,
+            "width": 24.71
+          },
+          {
+            "id": "col_po",
+            "header": "P.O N\u00ba",
+            "rowspan": 2,
+            "width": 17
+          },
+          {
+            "id": "col_item",
+            "header": "ITEM N\u00ba",
+            "rowspan": 2,
+            "width": 22.14
+          },
+          {
+            "id": "col_desc",
+            "header": "Description",
+            "rowspan": 2,
+            "width": 26
+          },
+          {
+            "id": "col_qty_header",
+            "header": "Quantity(SF)",
+            "colspan": 2,
+            "children": [
+              {
+                "id": "col_qty_pcs",
+                "header": "PCS",
+                "format": "#,##0",
+                "width": 15
+              },
+              {
+                "id": "col_qty_sf",
+                "header": "SF",
+                "format": "#,##0.00",
+                "width": 15
+              }
+            ],
+            "width": 15
+          },
+          {
+            "id": "col_net",
+            "header": "N.W (kgs)",
+            "rowspan": 2,
+            "format": "#,##0.00",
+            "width": 15
+          },
+          {
+            "id": "col_gross",
+            "header": "G.W (kgs)",
+            "rowspan": 2,
+            "format": "#,##0.00",
+            "width": 15
+          },
+          {
+            "id": "col_cbm",
+            "header": "CBM",
+            "rowspan": 2,
+            "format": "0.00",
+            "width": 15
+          }
+        ]
+      },
+      "data_flow": {
+        "_comment": "Inherits from defaults. Only overrides go here.",
+        "mappings": {}
+      },
+      "static_payload": {
+        "col_static": [
+          "VENDOR#:",
+          "Des: {col_desc_fallback}",
+          "Case Qty:",
+          "MADE IN CAMBODIA"
+        ]
+      },
+      "footer": {
+        "sum_cols": [
+          "col_qty_pcs",
+          "col_qty_sf",
+          "col_net",
+          "col_gross",
+          "col_cbm",
+          "col_sqm"
+        ],
+        "merge_rules": [
+          {
+            "start_column_id": "col_po",
+            "colspan": 1,
+            "comment": "Merge TOTAL text across first 2 columns"
+          }
+        ],
+        "add_ons": {
+          "before_footer": {
+            "enabled": true,
+            "column_id": "col_po",
+            "text": "",
+            "merge": 2
+          },
+          "weight_summary": {
+            "enabled": false,
+            "label_col_id": "col_po",
+            "value_col_id": "col_item",
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          },
+          "leather_summary": {
+            "enabled": true,
+            "mode": [
+              "daf",
+              "standard"
+            ]
+          }
+        },
+        "footer_cells": [
+          [
+            "TOTAL OF:",
+            "col_po"
+          ],
+          [
+            "{pallet_count} PALLET{multiple}",
+            "col_desc"
+          ]
+        ]
+      }
+    }
+  }
+}

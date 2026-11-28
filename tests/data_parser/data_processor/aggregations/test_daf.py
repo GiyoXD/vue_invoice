@@ -2,7 +2,9 @@ import pytest
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from core.data_parser import data_processor
 from core.data_parser.data_processor.aggregations.daf import perform_DAF_compounding, format_chunks
+from core.models.invoice_row import InvoiceRow
 
 
 def test_daf_empty_input():
@@ -23,34 +25,34 @@ def test_daf_empty_input():
 
 def test_daf_material_split_buffalo_and_normal():
     """Has descriptions: groups by material with Buffalo first, normal second."""
-    data: List[Dict[str, Any]] = [
-        {
-            "col_po": "PO-101",
-            "col_item": "ITEM-A",
-            "col_desc": "BUFFALO EMBOSSED LEATHER",
-            "col_qty_sf": Decimal("100.5"),
-            "col_amount": Decimal("1005.0"),
-            "col_net": Decimal("200.0"),
-            "col_dc": "DC-NORTH",
-        },
-        {
-            "col_po": "PO-102",
-            "col_item": "ITEM-B",
-            "col_desc": "COW SPLIT LEATHER",
-            "col_qty_sf": Decimal("50.0"),
-            "col_amount": Decimal("500.0"),
-            "col_net": Decimal("100.0"),
-            "col_dc": "DC-SOUTH",
-        },
-        {
-            "col_po": "PO-103",
-            "col_item": "ITEM-C",
-            "col_desc": "DARK BUFFALO LEATHER",
-            "col_qty_sf": Decimal("40.0"),
-            "col_amount": Decimal("400.0"),
-            "col_net": Decimal("80.0"),
-            "col_dc": "DC-NORTH",
-        },
+    data: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po="PO-101",
+            col_item="ITEM-A",
+            col_desc="BUFFALO EMBOSSED LEATHER",
+            col_qty_sf=Decimal("100.5"),
+            col_amount=Decimal("1005.0"),
+            col_net=Decimal("200.0"),
+            col_dc="DC-NORTH",
+        ),
+        InvoiceRow(
+            col_po="PO-102",
+            col_item="ITEM-B",
+            col_desc="COW SPLIT LEATHER",
+            col_qty_sf=Decimal("50.0"),
+            col_amount=Decimal("500.0"),
+            col_net=Decimal("100.0"),
+            col_dc="DC-SOUTH",
+        ),
+        InvoiceRow(
+            col_po="PO-103",
+            col_item="ITEM-C",
+            col_desc="DARK BUFFALO LEATHER",
+            col_qty_sf=Decimal("40.0"),
+            col_amount=Decimal("400.0"),
+            col_net=Decimal("80.0"),
+            col_dc="DC-NORTH",
+        ),
     ]
 
     res = perform_DAF_compounding(data)
@@ -79,16 +81,16 @@ def test_daf_material_split_buffalo_and_normal():
 
 def test_daf_po_chunk_under_7_pos():
     """No descriptions and <= 7 POs: outputs single po_chunk row with exactly 7 POs."""
-    data: List[Dict[str, Any]] = [
-        {
-            "col_po": f"PO-{i}",
-            "col_item": f"ITEM-{i}",
-            "col_desc": "",
-            "col_qty_sf": Decimal("10.0"),
-            "col_amount": Decimal("100.0"),
-            "col_net": Decimal("20.0"),
-            "col_dc": "DC-1",
-        }
+    data: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po=f"PO-{i}",
+            col_item=f"ITEM-{i}",
+            col_desc="",
+            col_qty_sf=Decimal("10.0"),
+            col_amount=Decimal("100.0"),
+            col_net=Decimal("20.0"),
+            col_dc="DC-1",
+        )
         for i in range(1, 8)  # Exactly 7 POs <= 7
     ]
 
@@ -106,16 +108,16 @@ def test_daf_po_chunk_under_7_pos():
 def test_daf_po_chunk_over_7_pos():
     """No descriptions and > 7 POs: splits into two po_chunk rows (8 POs even 4/4 split, 9 POs odd 5/4 split)."""
     # 8 POs: exact boundary cutoff for >7, 4/4 even split
-    data_8: List[Dict[str, Any]] = [
-        {
-            "col_po": f"PO-{i:02d}",
-            "col_item": f"ITEM-{i:02d}",
-            "col_desc": None,
-            "col_qty_sf": Decimal("10.0"),
-            "col_amount": Decimal("100.0"),
-            "col_net": Decimal("20.0"),
-            "col_dc": "DC-1",
-        }
+    data_8: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po=f"PO-{i:02d}",
+            col_item=f"ITEM-{i:02d}",
+            col_desc="",
+            col_qty_sf=Decimal("10.0"),
+            col_amount=Decimal("100.0"),
+            col_net=Decimal("20.0"),
+            col_dc="DC-1",
+        )
         for i in range(1, 9)  # 8 POs > 7
     ]
 
@@ -135,16 +137,16 @@ def test_daf_po_chunk_over_7_pos():
     assert res_8[0]["col_amount"] + res_8[1]["col_amount"] == Decimal("800.0")
 
     # 9 POs: odd split (5/4)
-    data_9: List[Dict[str, Any]] = [
-        {
-            "col_po": f"PO-{i:02d}",
-            "col_item": f"ITEM-{i:02d}",
-            "col_desc": None,
-            "col_qty_sf": Decimal("10.0"),
-            "col_amount": Decimal("100.0"),
-            "col_net": Decimal("20.0"),
-            "col_dc": "DC-1",
-        }
+    data_9: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po=f"PO-{i:02d}",
+            col_item=f"ITEM-{i:02d}",
+            col_desc="",
+            col_qty_sf=Decimal("10.0"),
+            col_amount=Decimal("100.0"),
+            col_net=Decimal("20.0"),
+            col_dc="DC-1",
+        )
         for i in range(1, 10)  # 9 POs > 7
     ]
 
@@ -174,15 +176,15 @@ def test_daf_po_chunk_over_7_pos():
 
 def test_daf_formatting_and_separators():
     """Tests chunk formatting, custom separators, and fallback when chunk_size <= 0."""
-    data: List[Dict[str, Any]] = [
-        {
-            "col_po": f"PO-{i}",
-            "col_item": f"ITEM-{i}",
-            "col_desc": "LEATHER",
-            "col_qty_sf": Decimal("10.0"),
-            "col_amount": Decimal("100.0"),
-            "col_net": Decimal("20.0"),
-        }
+    data: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po=f"PO-{i}",
+            col_item=f"ITEM-{i}",
+            col_desc="LEATHER",
+            col_qty_sf=Decimal("10.0"),
+            col_amount=Decimal("100.0"),
+            col_net=Decimal("20.0"),
+        )
         for i in range(1, 5)
     ]
 
@@ -208,25 +210,25 @@ def test_daf_formatting_and_separators():
 
 def test_daf_decimals_quantization():
     """Verify decimals_map quantizes Decimal results properly."""
-    data: List[Dict[str, Any]] = [
-        {
-            "col_po": "PO-101",
-            "col_item": "ITEM-A",
-            "col_desc": "BUFFALO LEATHER",
-            "col_qty_sf": Decimal("100.5555"),
-            "col_amount": Decimal("1005.149"),
-            "col_net": Decimal("200.846"),
-            "col_dc": "DC-NORTH",
-        },
-        {
-            "col_po": "PO-102",
-            "col_item": "ITEM-B",
-            "col_desc": "BUFFALO LEATHER",
-            "col_qty_sf": Decimal("50.1111"),
-            "col_amount": Decimal("500.251"),
-            "col_net": Decimal("100.101"),
-            "col_dc": "DC-NORTH",
-        },
+    data: List[InvoiceRow] = [
+        InvoiceRow(
+            col_po="PO-101",
+            col_item="ITEM-A",
+            col_desc="BUFFALO LEATHER",
+            col_qty_sf=Decimal("100.5555"),
+            col_amount=Decimal("1005.149"),
+            col_net=Decimal("200.846"),
+            col_dc="DC-NORTH",
+        ),
+        InvoiceRow(
+            col_po="PO-102",
+            col_item="ITEM-B",
+            col_desc="BUFFALO LEATHER",
+            col_qty_sf=Decimal("50.1111"),
+            col_amount=Decimal("500.251"),
+            col_net=Decimal("100.101"),
+            col_dc="DC-NORTH",
+        ),
     ]
 
     decimals_map = {
@@ -249,3 +251,109 @@ def test_format_chunks_size_guard():
     with pytest.raises(ValueError, match="size must be > 0"):
         format_chunks(["A", "B"], -1, "/", "\n")
 
+
+
+def test_perform_daf_compounding_mixed_materials():
+    data = [
+        InvoiceRow(
+            col_po="PO1",
+            col_item="ITEM1",
+            col_desc="BUFFALO LEATHER",
+            col_qty_sf=Decimal("50.0"),
+            col_amount=Decimal("500.0"),
+            col_net=Decimal("100.0"),
+            col_dc="DC-NORTH",
+        ),
+        InvoiceRow(
+            col_po="PO2",
+            col_item="ITEM2",
+            col_desc="COW LEATHER",
+            col_qty_sf=Decimal("30.0"),
+            col_amount=Decimal("300.0"),
+            col_net=Decimal("60.0"),
+            col_dc="DC-SOUTH",
+        ),
+    ]
+    daf_res = perform_DAF_compounding(data)
+    assert len(daf_res) == 2
+    assert daf_res[0]["material_type"] == "buffalo"
+    assert daf_res[1]["material_type"] == "normal"
+
+
+def test_perform_daf_compounding_empty_rows():
+    daf_res = perform_DAF_compounding([])
+    assert len(daf_res) == 1
+    assert daf_res[0]["col_qty_sf"] == Decimal(0)
+
+
+def test_daf_explicit_arguments():
+    daf_data = [
+        InvoiceRow(col_po="PO1", col_item="ITEM1", col_unit_price=Decimal("2.00"), col_qty_sf=Decimal("10"), col_amount=Decimal("20"), col_desc="BUFFALO 1", col_net=Decimal("5"), col_cbm=Decimal("0.1"), col_dc="DC1"),
+        InvoiceRow(col_po="PO2", col_item="ITEM2", col_unit_price=Decimal("2.00"), col_qty_sf=Decimal("10"), col_amount=Decimal("20"), col_desc="BUFFALO 2", col_net=Decimal("5"), col_cbm=Decimal("0.1"), col_dc="DC2"),
+        InvoiceRow(col_po="PO3", col_item="ITEM3", col_unit_price=Decimal("2.00"), col_qty_sf=Decimal("10"), col_amount=Decimal("20"), col_desc="BUFFALO 3", col_net=Decimal("5"), col_cbm=Decimal("0.1"), col_dc="DC3"),
+    ]
+    decimals_map = {"col_qty_sf": 3, "col_amount": 3, "col_net": 3}
+
+    # 1. run_aggregation_pipeline with explicit arguments
+    res1 = data_processor.run_aggregation_pipeline(
+        daf_data,
+        decimals_map=decimals_map,
+        chunk_size=2,
+        item_separator=" - ",
+        line_separator=" | ",
+    )
+    assert " - " in res1["daf"][0]["col_po"]
+    assert " | " in res1["daf"][0]["col_po"]
+    assert res1["daf"][0]["col_po"] == "PO1 - PO2 | PO3"
+    assert res1["daf"][0]["col_item"] == "ITEM1 - ITEM2 | ITEM3"
+    assert res1["daf"][0]["col_qty_sf"] == Decimal("30.000")
+
+    # 2. execute_strategy 'daf' with explicit arguments
+    strat_res = data_processor.execute_strategy(
+        "daf",
+        daf_data,
+        decimals_map=decimals_map,
+        chunk_size=2,
+        item_separator=" ; ",
+        line_separator=" // ",
+    )
+    assert strat_res[0]["col_po"] == "PO1 ; PO2 // PO3"
+    assert strat_res[0]["col_qty_sf"] == Decimal("30.000")
+
+    # 3. Direct perform_DAF_compounding with explicit arguments
+    direct_res = perform_DAF_compounding(
+        daf_data,
+        chunk_size=2,
+        item_separator=" / ",
+        line_separator="\n",
+        decimals_map=decimals_map,
+    )
+    assert direct_res[0]["col_po"] == "PO1 / PO2\nPO3"
+    assert direct_res[0]["col_qty_sf"] == Decimal("30.000")
+
+    # 4. Empty string separators
+    direct_empty = perform_DAF_compounding(
+        daf_data,
+        chunk_size=2,
+        item_separator="",
+        line_separator="",
+    )
+    assert direct_empty[0]["col_po"] == "PO1PO2PO3"
+    assert direct_empty[0]["col_item"] == "ITEM1ITEM2ITEM3"
+
+    # 5. Invalid chunk_size fallback to 2
+    direct_zero = perform_DAF_compounding(
+        daf_data,
+        chunk_size=0,
+        item_separator="/",
+        line_separator="\n",
+    )
+    assert direct_zero[0]["col_po"] == "PO1/PO2\nPO3"
+
+    direct_neg = perform_DAF_compounding(
+        daf_data,
+        chunk_size=-1,
+        item_separator="/",
+        line_separator="\n",
+    )
+    assert direct_neg[0]["col_po"] == "PO1/PO2\nPO3"

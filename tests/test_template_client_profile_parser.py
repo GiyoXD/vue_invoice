@@ -24,7 +24,7 @@ from core.invoice_generator.extractors.template_client_profile_parser import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-BUNDLED_DIR = Path(__file__).resolve().parent.parent / "storage" / "blueprints"
+BUNDLED_DIR = Path(__file__).resolve().parent / "fixtures" / "blueprints"
 
 
 def _load_header_content(template_path: Path) -> Optional[Dict[str, Any]]:

@@ -4,9 +4,14 @@ Tests for the footer_scanner module.
 
 import unittest
 import logging
+from pathlib import Path
 from unittest.mock import MagicMock
 from dataclasses import dataclass
 from typing import Optional
+
+SAMPLE_SHIPPING_LIST = str(
+    Path(__file__).resolve().parent.parent / "fixtures" / "shipping_lists" / "JF25057.xlsx"
+)
 
 # --- Mock ColumnInfo to avoid importing the full scanner ---
 @dataclass
@@ -341,7 +346,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         wb.__getitem__.side_effect = mock_getitem
  
         scanner = WorkbookManager()
-        result = scanner.scan_template("tests/experiment_sample/shipping_list/JF25057.xlsx", self.mapping_config, workbook=wb)
+        result = scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         
         self.assertEqual(len(result.sheets), 2)
         sheet1_analysis = next(s for s in result.sheets if s.name == "Invoice")
@@ -369,7 +374,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
 
         scanner = WorkbookManager()
         with self.assertRaises(ValueError) as ctx:
-            scanner.scan_template("tests/experiment_sample/shipping_list/JF25057.xlsx", self.mapping_config, workbook=wb)
+            scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         self.assertIn("Missing Description Fallback", str(ctx.exception))
 
     def test_missing_description_ignored_by_config(self):
@@ -388,7 +393,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         custom_mapping = self.mapping_config.copy()
         custom_mapping["ignore_missing_description"] = True
         
-        result = scanner.scan_template("tests/experiment_sample/shipping_list/JF25057.xlsx", custom_mapping, workbook=wb)
+        result = scanner.scan_template(SAMPLE_SHIPPING_LIST, custom_mapping, workbook=wb)
         self.assertEqual(len(result.sheets), 1)
         self.assertTrue(any("Missing Description Fallback" in w for w in result.warnings))
 
@@ -523,7 +528,7 @@ class TestWorkbookManagerSheetClassification(unittest.TestCase):
         wb.__getitem__.side_effect = mock_getitem
         
         scanner = WorkbookManager()
-        result = scanner.scan_template("tests/experiment_sample/shipping_list/JF25057.xlsx", self.mapping_config, workbook=wb)
+        result = scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         
         self.assertEqual(len(result.sheets), 3)
         sheet_inv = next(s for s in result.sheets if s.name == "Invoice")

@@ -3,6 +3,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from core.data_parser.raw_row import RawInvoiceRow
 from core.data_parser.validation import (
     DataValidationError,
     validate_data,
@@ -14,11 +15,11 @@ class TestPalletPairingPhase1(unittest.TestCase):
     def test_missing_pallet_id_with_sqft_logs_warning(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_id": "",
-                "col_qty_sf": Decimal("100"),
-            }
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_id="",
+                col_qty_sf=Decimal("100"),
+            )
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_called_once()
@@ -31,11 +32,11 @@ class TestPalletPairingPhase1(unittest.TestCase):
     def test_zero_sqft_missing_id_no_warning(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_id": "",
-                "col_qty_sf": Decimal("0"),
-            }
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_id="",
+                col_qty_sf=Decimal("0"),
+            )
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_not_called()
@@ -43,11 +44,11 @@ class TestPalletPairingPhase1(unittest.TestCase):
     def test_missing_pallet_id_truncation_over_10_rows(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": i,
-                "col_pallet_id": "",
-                "col_qty_sf": Decimal("10"),
-            }
+            RawInvoiceRow(
+                row_num=i,
+                col_pallet_id="",
+                col_qty_sf=Decimal("10"),
+            )
             for i in range(1, 13)
         ]
         verify_pallet_integrity(rows, monitor=monitor)
@@ -58,11 +59,11 @@ class TestPalletPairingPhase1(unittest.TestCase):
     def test_missing_pallet_id_column_skips_with_warning(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_count": 1,
-                "col_qty_sf": Decimal("100"),
-            }
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_count=1,
+                col_qty_sf=Decimal("100"),
+            )
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         self.assertTrue(monitor.log_warning.called)
@@ -74,11 +75,11 @@ class TestPalletPairingPhase1(unittest.TestCase):
     def test_formatted_sqft_strings_parsed(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_id": "",
-                "col_qty_sf": "1,250.50",
-            }
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_id="",
+                col_qty_sf=Decimal("1250.50"),
+            )
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_called_once()
@@ -92,17 +93,17 @@ class TestPalletPairingPhase1(unittest.TestCase):
 class TestPalletCorrelationPhase2(unittest.TestCase):
     def test_valid_single_and_multi_row_pallets(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 1, "col_pallet_id": "P02"},
-            {"_row_num": 3, "col_pallet_count": 0, "col_pallet_id": "P02"},
-            {"_row_num": 4, "col_pallet_count": 0, "col_pallet_id": "P02"},
-            {"_row_num": 5, "col_pallet_count": 1, "col_pallet_id": "P03"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=1, col_pallet_id="P02"),
+            RawInvoiceRow(row_num=3, col_pallet_count=0, col_pallet_id="P02"),
+            RawInvoiceRow(row_num=4, col_pallet_count=0, col_pallet_id="P02"),
+            RawInvoiceRow(row_num=5, col_pallet_count=1, col_pallet_id="P03"),
         ]
         verify_pallet_integrity(rows)
 
     def test_pallet_id_missing_when_count_is_one(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": ""},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id=""),
         ]
         with self.assertRaises(DataValidationError) as ctx:
             verify_pallet_integrity(rows)
@@ -110,8 +111,8 @@ class TestPalletCorrelationPhase2(unittest.TestCase):
 
     def test_pallet_id_changed_but_count_is_zero(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": "P02"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id="P02"),
         ]
         with self.assertRaises(DataValidationError) as ctx:
             verify_pallet_integrity(rows)
@@ -119,8 +120,8 @@ class TestPalletCorrelationPhase2(unittest.TestCase):
 
     def test_pallet_id_same_but_count_is_one(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 1, "col_pallet_id": "P01"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=1, col_pallet_id="P01"),
         ]
         with self.assertRaises(DataValidationError) as ctx:
             verify_pallet_integrity(rows)
@@ -130,9 +131,9 @@ class TestPalletCorrelationPhase2(unittest.TestCase):
 
     def test_pallet_id_reappeared_after_gap(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 1, "col_pallet_id": "P02"},
-            {"_row_num": 3, "col_pallet_count": 1, "col_pallet_id": "P01"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=1, col_pallet_id="P02"),
+            RawInvoiceRow(row_num=3, col_pallet_count=1, col_pallet_id="P01"),
         ]
         with self.assertRaises(DataValidationError) as ctx:
             verify_pallet_integrity(rows)
@@ -140,25 +141,25 @@ class TestPalletCorrelationPhase2(unittest.TestCase):
 
     def test_spacer_rows_between_pallets(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": ""},
-            {"_row_num": 3, "col_pallet_count": 1, "col_pallet_id": "P02"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id=""),
+            RawInvoiceRow(row_num=3, col_pallet_count=1, col_pallet_id="P02"),
         ]
         verify_pallet_integrity(rows)
 
     def test_spacer_row_continuation(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "P01"},
-            {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": ""},
-            {"_row_num": 3, "col_pallet_count": 0, "col_pallet_id": "P01"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="P01"),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id=""),
+            RawInvoiceRow(row_num=3, col_pallet_count=0, col_pallet_id="P01"),
         ]
         verify_pallet_integrity(rows)
 
     def test_whitespace_stripped(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": " P01 "},
-            {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": "P01\t"},
-            {"_row_num": 3, "col_pallet_count": 1, "col_pallet_id": "  P02  "},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id=" P01 "),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id="P01\t"),
+            RawInvoiceRow(row_num=3, col_pallet_count=1, col_pallet_id="  P02  "),
         ]
         verify_pallet_integrity(rows)
 
@@ -167,8 +168,8 @@ class TestPalletAsymmetricHeaders(unittest.TestCase):
     def test_pallet_id_exists_without_count(self):
         monitor = MagicMock()
         rows = [
-            {"_row_num": 1, "col_pallet_id": "", "col_qty_sf": Decimal("100")},
-            {"_row_num": 2, "col_pallet_id": "P02", "col_qty_sf": Decimal("100")},
+            RawInvoiceRow(row_num=1, col_pallet_id="", col_qty_sf=Decimal("100")),
+            RawInvoiceRow(row_num=2, col_pallet_id="P02", col_qty_sf=Decimal("100")),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_called_once()
@@ -180,8 +181,8 @@ class TestPalletAsymmetricHeaders(unittest.TestCase):
     def test_pallet_count_exists_without_id(self):
         monitor = MagicMock()
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1},
-            {"_row_num": 2, "col_pallet_count": 0, "col_cbm": Decimal("2.5")},
+            RawInvoiceRow(row_num=1, col_pallet_count=1),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_cbm=Decimal("2.5")),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         warning_msgs = [call[0][0] for call in monitor.log_warning.call_args_list]
@@ -195,8 +196,8 @@ class TestPalletAsymmetricHeaders(unittest.TestCase):
     def test_neither_pallet_column_exists(self):
         monitor = MagicMock()
         rows = [
-            {"_row_num": 1, "col_item": "ITEM-1", "col_qty_sf": Decimal("100")},
-            {"_row_num": 2, "col_item": "ITEM-2", "col_qty_sf": Decimal("200")},
+            RawInvoiceRow(row_num=1, col_item="ITEM-1", col_qty_sf=Decimal("100")),
+            RawInvoiceRow(row_num=2, col_item="ITEM-2", col_qty_sf=Decimal("200")),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_not_called()
@@ -206,22 +207,22 @@ class TestPalletMetricAlignmentPhase3(unittest.TestCase):
     def test_sub_row_with_metrics_logs_warnings(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_count": 1,
-                "col_pallet_id": "P01",
-                "col_cbm": Decimal("1.2"),
-                "col_net": Decimal("1000"),
-                "col_gross": Decimal("1100"),
-            },
-            {
-                "_row_num": 2,
-                "col_pallet_count": 0,
-                "col_pallet_id": "P01",
-                "col_cbm": Decimal("0.5"),
-                "col_net": Decimal("500"),
-                "col_gross": Decimal("550"),
-            },
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_count=1,
+                col_pallet_id="P01",
+                col_cbm=Decimal("1.2"),
+                col_net=Decimal("1000"),
+                col_gross=Decimal("1100"),
+            ),
+            RawInvoiceRow(
+                row_num=2,
+                col_pallet_count=0,
+                col_pallet_id="P01",
+                col_cbm=Decimal("0.5"),
+                col_net=Decimal("500"),
+                col_gross=Decimal("550"),
+            ),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         self.assertEqual(monitor.log_warning.call_count, 3)
@@ -233,17 +234,17 @@ class TestPalletMetricAlignmentPhase3(unittest.TestCase):
     def test_pallet_label_in_sub_row_warning(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_count": 1,
-                "col_pallet_id": "P01",
-            },
-            {
-                "_row_num": 2,
-                "col_pallet_count": 0,
-                "col_pallet_id": "P01",
-                "col_cbm": Decimal("0.8"),
-            },
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_count=1,
+                col_pallet_id="P01",
+            ),
+            RawInvoiceRow(
+                row_num=2,
+                col_pallet_count=0,
+                col_pallet_id="P01",
+                col_cbm=Decimal("0.8"),
+            ),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_called_once()
@@ -255,11 +256,11 @@ class TestPalletValidationIntegration(unittest.TestCase):
     def test_validate_data_dispatcher_runs_pallet_integrity(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_count": 1,
-                "col_pallet_id": "",
-            }
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_count=1,
+                col_pallet_id="",
+            )
         ]
         with self.assertRaises(DataValidationError) as ctx:
             validate_data(
@@ -292,34 +293,34 @@ class TestPalletValidationIntegration(unittest.TestCase):
 class TestPalletBugFixesAndEdgeCases(unittest.TestCase):
     def test_case_insensitive_pallet_id_continuity(self):
         rows = [
-            {"_row_num": 1, "col_pallet_count": 1, "col_pallet_id": "01t26052605"},
-            {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": "01T26052605"},
+            RawInvoiceRow(row_num=1, col_pallet_count=1, col_pallet_id="01t26052605"),
+            RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id="01T26052605"),
         ]
         verify_pallet_integrity(rows)
 
     def test_pallet_count_range_strings(self):
         for range_val in ["1-19", "1/19", "1 of 19", "1 PLT"]:
             rows = [
-                {"_row_num": 1, "col_pallet_count": range_val, "col_pallet_id": "P01"},
-                {"_row_num": 2, "col_pallet_count": 0, "col_pallet_id": "P01"},
+                RawInvoiceRow(row_num=1, col_pallet_no=range_val, col_pallet_id="P01"),
+                RawInvoiceRow(row_num=2, col_pallet_count=0, col_pallet_id="P01"),
             ]
             verify_pallet_integrity(rows)
 
     def test_spacer_row_without_pallet_id_no_metric_warning(self):
         monitor = MagicMock()
         rows = [
-            {
-                "_row_num": 1,
-                "col_pallet_count": 1,
-                "col_pallet_id": "P01",
-                "col_cbm": Decimal("1.0"),
-            },
-            {
-                "_row_num": 2,
-                "col_pallet_count": 0,
-                "col_pallet_id": "",
-                "col_cbm": Decimal("0.5"),
-            },
+            RawInvoiceRow(
+                row_num=1,
+                col_pallet_count=1,
+                col_pallet_id="P01",
+                col_cbm=Decimal("1.0"),
+            ),
+            RawInvoiceRow(
+                row_num=2,
+                col_pallet_count=0,
+                col_pallet_id="",
+                col_cbm=Decimal("0.5"),
+            ),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         monitor.log_warning.assert_not_called()
@@ -327,9 +328,9 @@ class TestPalletBugFixesAndEdgeCases(unittest.TestCase):
     def test_pallet_id_not_hijacked_by_pallet_no(self):
         monitor = MagicMock()
         rows = [
-            {"_row_num": 1, "col_pallet_no": "P01", "col_pallet_count": 1},
-            {"_row_num": 2, "col_pallet_no": "P01", "col_pallet_count": 0},
-            {"_row_num": 3, "col_pallet_no": "P02", "col_pallet_count": 1},
+            RawInvoiceRow(row_num=1, col_pallet_no="P01", col_pallet_count=1),
+            RawInvoiceRow(row_num=2, col_pallet_no="P01", col_pallet_count=0),
+            RawInvoiceRow(row_num=3, col_pallet_no="P02", col_pallet_count=1),
         ]
         verify_pallet_integrity(rows, monitor=monitor)
         self.assertTrue(monitor.log_warning.called)

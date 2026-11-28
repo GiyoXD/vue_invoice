@@ -1,21 +1,11 @@
-import json
-from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
 from core.invoice_generator.models.config import ClientConfigBundle
 
-def test_load_and_validate_bundle_config():
-    # 1. Resolve path to JF_bundle_config.json
-    config_path = Path(__file__).parent.parent.parent / "core" / "invoice_generator" / "JF_bundle_config.json"
-    assert config_path.exists(), f"Config file not found at: {config_path}"
-
-    # 2. Load JSON dict
-    with open(config_path, "r", encoding="utf-8") as f:
-        config_data = json.load(f)
-
-    # 3. Parse via Pydantic model
-    bundle = ClientConfigBundle.model_validate(config_data)
+def test_load_and_validate_bundle_config(jf_bundle_config_data):
+    # Parse fixture JSON dict via Pydantic model
+    bundle = ClientConfigBundle.model_validate(jf_bundle_config_data)
 
     # 4. Verify Meta
     assert bundle.meta.customer == "JF"
@@ -47,12 +37,8 @@ def test_load_and_validate_bundle_config():
     assert columns[1].id == "col_po"
     assert columns[1].header == "P.O. Nº"
 
-def test_load_and_validate_master_config():
-    config_path = Path(__file__).parent.parent.parent / "storage" / "blueprints" / "mapper" / "master_config.json"
-    assert config_path.exists(), f"Config file not found at: {config_path}"
-    with open(config_path, "r", encoding="utf-8") as f:
-        config_data = json.load(f)
-    bundle = ClientConfigBundle.model_validate(config_data)
+def test_load_and_validate_master_config(master_config_data):
+    bundle = ClientConfigBundle.model_validate(master_config_data)
     assert bundle.meta.customer == "JF"
     assert bundle.meta.config_version == "2.2_strict_mode"
 

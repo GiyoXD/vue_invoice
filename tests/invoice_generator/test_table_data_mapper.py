@@ -1,3 +1,4 @@
+from decimal import Decimal
 import pytest
 from typing import Dict, Any
 
@@ -151,12 +152,13 @@ def test_populate_static_content_empty_data_rows():
 def test_price_adjustment_flag_behavior():
     """Verify price adjustment modifies amounts and mapping works without _price_adjust."""
     from core.invoice_generator.mappers.transforms import prepare_data_rows
+    from core.models.aggregation_row import AggregationRow
     from core.services.adjustment_service import _apply_to_row_list
 
-    rows = [{"col_amount": "100.0", "col_qty_sf": "10", "col_unit_price": "10.0"}]
-    _apply_to_row_list(rows, 10.0)
+    rows = [AggregationRow(col_amount=Decimal("100.0"), col_qty_sf=Decimal("10"), col_unit_price=Decimal("10.0"))]
+    _apply_to_row_list(rows, Decimal("10.0"))
 
-    assert float(rows[0]["col_amount"]) == 110.0
+    assert rows[0].col_amount == Decimal("110.00")
 
     mapping_rules = {
         "col_amount": {"column": "col_amount"},
@@ -168,7 +170,7 @@ def test_price_adjustment_flag_behavior():
         dynamic_mapping_rules=mapping_rules,
     )
     assert len(data_rows) == 1
-    assert data_rows[0]["col_amount"] == "110.0"
+    assert data_rows[0]["col_amount"] == Decimal("110.00")
 
 
 def test_table_data_mapper_properties():
@@ -336,7 +338,7 @@ def test_table_data_mapper_with_typed_invoice_document():
         pricing_basis="net_weight" if doc.metadata.pricing_net_weight else "sqft"
     )
     
-    data_config = {"data_source": [r.to_dict() for r in doc.detail_rows]}
+    data_config = {"data_source": [r.model_dump(by_alias=True, exclude_none=True) for r in doc.detail_rows]}
     context_config = {"invoice_data": doc}
     
     mapper = TableDataMapper.create_from_bundles(
