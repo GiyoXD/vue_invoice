@@ -169,7 +169,8 @@ def validate_cbm_pcs_proportion(
         if ignore_cbm_warning:
             logger.warning(f"[{table_id_str}] [CBM Validation Bypassed]: {summary}")
             if monitor:
-                monitor.log_warning(f"Ignored CBM Warnings: {summary}")
+                table_prefix = f"[{table_id_str}] " if table_id_str else ""
+                monitor.log_warning(f"{table_prefix}Ignored CBM Warnings: {summary}")
         else:
             if monitor:
                 monitor.log_process_item(f"{table_id_str} CBM Validation", status="error", error=summary)

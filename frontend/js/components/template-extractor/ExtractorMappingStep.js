@@ -1,4 +1,6 @@
+import { computed } from 'vue';
 import { useTemplateExtractorStore } from '../../stores/templateExtractorStore.js';
+import { formatNotices } from '../../utils/noticeFormatter.js';
 
 export default {
     name: 'ExtractorMappingStep',
@@ -85,14 +87,33 @@ export default {
             </div>
              
             <!-- PROACTIVE WARNINGS PANEL -->
-            <div v-if="store.proactiveWarnings && store.proactiveWarnings.length > 0" class="warning-panel mb-6">
-                <div class="warning-header flex items-center gap-2 mb-3">
-                    <span class="warning-icon text-xl">⚠️</span>
-                    <h3 class="m-0 text-amber-400 font-bold text-base">Template Structural Warnings</h3>
+            <div v-if="formattedWarnings.length > 0" class="warning-panel mb-6">
+                <div class="warning-header">
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold">!</span>
+                        <h3>Template Structural Warnings</h3>
+                    </div>
+                    <span class="notice-badge bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                        {{ formattedWarnings.length }} {{ formattedWarnings.length === 1 ? 'warning' : 'warnings' }}
+                    </span>
                 </div>
-                <ul class="m-0 pl-6 text-slate-200 text-sm">
-                    <li v-for="(msg, idx) in store.proactiveWarnings" :key="idx" class="mb-2 leading-snug">
-                        {{ msg }}
+                <ul class="notice-list">
+                    <li v-for="(item, idx) in formattedWarnings" :key="idx" class="notice-item">
+                        <div class="flex items-start gap-2.5">
+                            <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
+                                <span v-if="item.tableTag" class="notice-badge bg-slate-800 text-slate-300 border border-slate-600/80 font-mono">
+                                    {{ item.tableTag }}
+                                </span>
+                                <span :class="['notice-badge', item.badgeClass]">
+                                    {{ item.category }}
+                                </span>
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                    <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                </p>
+                            </div>
+                        </div>
                     </li>
                 </ul>
             </div>
@@ -104,6 +125,7 @@ export default {
     `,
     setup() {
         const store = useTemplateExtractorStore();
-        return { store };
+        const formattedWarnings = computed(() => formatNotices(store.proactiveWarnings));
+        return { store, formattedWarnings };
     }
 };

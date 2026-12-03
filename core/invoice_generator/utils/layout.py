@@ -113,16 +113,6 @@ def _header_effective_width(text: str) -> int:
 # auto_fit_dimensions has been completely removed per user request
 
 
-def calculate_header_dimensions(header_layout: List[Dict[str, Any]]) -> Tuple[int, int]:
-    """
-    Calculates the total number of rows and columns a header will occupy.
-    """
-    if not header_layout:
-        return (0, 0)
-    num_rows = max(cell.get('row', 0) + cell.get('rowspan', 1) for cell in header_layout)
-    num_cols = max(cell.get('col', 0) + cell.get('colspan', 1) for cell in header_layout)
-    return (num_rows, num_cols)
-
 def merge_contiguous_cells_by_id(
     worksheet: Worksheet,
     start_row: int,

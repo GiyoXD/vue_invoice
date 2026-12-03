@@ -1,21 +1,30 @@
-from typing import Dict, List, Any, Optional
-from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 
 def _filter_empty(d: Dict[str, Any]) -> Dict[str, Any]:
     """Remove keys with values of None, False, or empty string."""
     return {k: v for k, v in d.items() if v not in (None, False, "")}
 
+
 # ==============================================================================
 # STYLE SUB-MODELS (Visual Styling of Cells)
 # ==============================================================================
 
-@dataclass
-class FontStyle:
+class FontStyle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     name: Optional[str] = None
     size: Optional[float] = None
     bold: bool = False
     italic: bool = False
     color: Optional[str] = None
+
+    @field_validator("bold", "italic", mode="before")
+    @classmethod
+    def _none_to_false(cls, v: Any) -> Any:
+        return False if v is None else v
 
     def to_dict(self) -> Dict[str, Any]:
         return _filter_empty({
@@ -27,22 +36,23 @@ class FontStyle:
         })
 
     @classmethod
-    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional['FontStyle']:
+    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional["FontStyle"]:
         if not d:
             return None
-        return cls(
-            name=d.get("name"),
-            size=d.get("size"),
-            bold=d.get("bold", False),
-            italic=d.get("italic", False),
-            color=d.get("color")
-        )
+        return cls.model_validate(d)
 
-@dataclass
-class AlignmentStyle:
+
+class AlignmentStyle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     horizontal: Optional[str] = None
     vertical: Optional[str] = None
     wrap_text: bool = False
+
+    @field_validator("wrap_text", mode="before")
+    @classmethod
+    def _none_to_false(cls, v: Any) -> Any:
+        return False if v is None else v
 
     def to_dict(self) -> Dict[str, Any]:
         return _filter_empty({
@@ -52,18 +62,16 @@ class AlignmentStyle:
         })
 
     @classmethod
-    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional['AlignmentStyle']:
+    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional["AlignmentStyle"]:
         if not d:
             return None
-        return cls(
-            horizontal=d.get("horizontal"),
-            vertical=d.get("vertical"),
-            wrap_text=d.get("wrap_text", False)
-        )
+        return cls.model_validate(d)
 
-@dataclass
-class FillStyle:
-    fill_type: Optional[str] = None
+
+class FillStyle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
+    fill_type: Optional[str] = Field(default=None, alias="type")
     color: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -73,16 +81,15 @@ class FillStyle:
         })
 
     @classmethod
-    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional['FillStyle']:
+    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional["FillStyle"]:
         if not d:
             return None
-        return cls(
-            fill_type=d.get("type"),
-            color=d.get("color")
-        )
+        return cls.model_validate(d)
 
-@dataclass
-class BorderStyle:
+
+class BorderStyle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     left: Optional[str] = None
     right: Optional[str] = None
     top: Optional[str] = None
@@ -97,23 +104,25 @@ class BorderStyle:
         })
 
     @classmethod
-    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional['BorderStyle']:
+    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional["BorderStyle"]:
         if not d:
             return None
-        return cls(
-            left=d.get("left"),
-            right=d.get("right"),
-            top=d.get("top"),
-            bottom=d.get("bottom")
-        )
+        return cls.model_validate(d)
 
-@dataclass
-class CellStyle:
+
+class CellStyle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     font: Optional[FontStyle] = None
     alignment: Optional[AlignmentStyle] = None
     fill: Optional[FillStyle] = None
     border: Optional[BorderStyle] = None
     number_format: str = "General"
+
+    @field_validator("number_format", mode="before")
+    @classmethod
+    def _none_to_general(cls, v: Any) -> Any:
+        return "General" if v is None else v
 
     def to_dict(self) -> Dict[str, Any]:
         return _filter_empty({
@@ -125,30 +134,28 @@ class CellStyle:
         })
 
     @classmethod
-    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional['CellStyle']:
+    def from_dict(cls, d: Optional[Dict[str, Any]]) -> Optional["CellStyle"]:
         if not d:
             return None
-        return cls(
-            font=FontStyle.from_dict(d.get("font")),
-            alignment=AlignmentStyle.from_dict(d.get("alignment")),
-            fill=FillStyle.from_dict(d.get("fill")),
-            border=BorderStyle.from_dict(d.get("border")),
-            number_format=d.get("number_format", "General")
-        )
+        return cls.model_validate(d)
+
 
 # ==============================================================================
 # LAYOUT STRUCTURE MODELS (Positioning, Merges, Rows, Grid Layout)
 # ==============================================================================
 
-@dataclass
-class TemplateMerge:
+class TemplateMerge(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     min_col: int
     max_col: int
     row_span: int = 1
     value: str = ""
 
-@dataclass
-class UnitCell:
+
+class UnitCell(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     col_index: int
     value: Optional[Any] = None
     style: Optional[CellStyle] = None
@@ -156,7 +163,8 @@ class UnitCell:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            k: v for k, v in {
+            k: v
+            for k, v in {
                 "col_index": self.col_index,
                 "value": self.value,
                 "style": self.style.to_dict() if self.style else None,
@@ -164,38 +172,33 @@ class UnitCell:
                     "min_col": self.merge.min_col,
                     "max_col": self.merge.max_col,
                     "row_span": self.merge.row_span,
-                    "value": self.merge.value
-                } if self.merge else None
-            }.items() if v is not None
+                    "value": self.merge.value,
+                }
+                if self.merge
+                else None,
+            }.items()
+            if v is not None
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> 'UnitCell':
-        merge_data = d.get("merge")
-        return cls(
-            col_index=d["col_index"],
-            value=d.get("value"),
-            style=CellStyle.from_dict(d.get("style")) if "style" in d else None,
-            merge=TemplateMerge(**merge_data) if merge_data else None
-        )
+    def from_dict(cls, d: Dict[str, Any]) -> "UnitCell":
+        return cls.model_validate(d)
 
-@dataclass
-class UnitRow:
+
+class UnitRow(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+
     relative_index: int
     height: Optional[float] = None
-    cells: List[UnitCell] = field(default_factory=list)
+    cells: List[UnitCell] = Field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "relative_index": self.relative_index,
             "height": self.height,
-            "cells": [c.to_dict() for c in self.cells]
+            "cells": [c.to_dict() for c in self.cells],
         }
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> 'UnitRow':
-        return cls(
-            relative_index=d["relative_index"],
-            height=d.get("height"),
-            cells=[UnitCell.from_dict(c) for c in d.get("cells", [])]
-        )
+    def from_dict(cls, d: Dict[str, Any]) -> "UnitRow":
+        return cls.model_validate(d)

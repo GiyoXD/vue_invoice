@@ -2,27 +2,22 @@
 Auto Bundle Generator - Main orchestrator for automatic config generation.
 
 This is the main entry point that:
-1. Takes an Excel template file OR old config file
+1. Takes an Excel template file
 2. Analyzes its structure
-3. Generates a complete bundle config
-4. Saves it to the config_bundled directory or returns it in memory
+3. Generates a complete blueprint bundle (config dict, template JSON, XLSX bytes) in memory
 """
 
 import logging
 import json
-import shutil
 from pathlib import Path
 from typing import Optional, Tuple, Dict, Any
 from io import BytesIO
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import openpyxl
 
-from core.utils.clock import now as ict_now, timestamp as ict_timestamp
-from core.utils.pipeline_monitor import PipelineMonitor
-
+from core.utils.clock import timestamp as ict_timestamp
 from core.utils.loop_profiler import loop_profiler
-from core.system_config import sys_config
 
 from .internal.scanner import WorkbookManager, TemplateAnalysisResult
 from .internal.builder import ConfigBuilder
@@ -35,15 +30,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class BlueprintGenerationOptions:
-    output_dir: Optional[str] = None
-    dry_run: bool = False
     custom_prefix: Optional[str] = None
     runtime_mappings: Optional[Dict[str, str]] = None
     fallback_mappings: Optional[Dict[str, str]] = None
-    bundle_dir_name: Optional[str] = None
     pricing_mode: str = "standard"
     ignore_missing_description: bool = False
-    in_memory: bool = False
     existing_template_json: Optional[Dict[str, Any]] = None
 
 
@@ -53,27 +44,15 @@ class BlueprintGenerator:
 
     Usage:
         generator = BlueprintGenerator()
-        config_path = generator.generate("path/to/template.xlsx")
+        bundle, template_json, xlsx_bytes = generator.generate("path/to/template.xlsx")
     """
 
-    def __init__(self, output_base_dir: Optional[Path] = None):
-        """
-        Initialize the generator.
-
-        Args:
-            output_base_dir: Base directory for config output.
-                           Defaults to invoice_generator/src/config_bundled/
-        """
+    def __init__(self):
+        """Initialize the generator."""
         self.scanner = WorkbookManager()
         self.builder = ConfigBuilder()
         self.validator = ConfigValidator()
 
-        # Set output directory
-        if output_base_dir:
-            self.output_base_dir = Path(output_base_dir)
-        else:
-            self.output_base_dir = sys_config.registry_dir
-            
         # Set Logger
         self.logger = logging.getLogger(self.__class__.__name__)
         
@@ -106,9 +85,13 @@ class BlueprintGenerator:
         
         return result
     
-    def generate(self, template_path: str, options: Optional[BlueprintGenerationOptions] = None) -> Optional[Any]:
+    def generate(
+        self,
+        template_path: str,
+        options: Optional[BlueprintGenerationOptions] = None,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any], bytes]:
         """
-        Generate bundle config from template.
+        Generate bundle config, template layout JSON, and cleaned XLSX bytes.
         """
         if options is None:
             options = BlueprintGenerationOptions()
@@ -153,32 +136,14 @@ class BlueprintGenerator:
         
         # Step 3: Compile layout and clean template assets
         self.logger.debug("Sanitizing Excel template...")
-        template_json_data, template_xlsx_bytes = self._compile_template_assets(
+        template_doc, template_xlsx_bytes = self._compile_template_assets(
             wb, analysis, path, options.existing_template_json
         )
         
-        # Step 4: Handle Output Mode
-        if options.in_memory:
-            loop_profiler.report(title=f"Blueprint Generate Profiler (In-Memory) — {path.name}")
-            loop_profiler.reset()
-            return bundle, template_json_data, template_xlsx_bytes
-
-        if options.dry_run:
-            self.logger.info("\n[Dry Run] Generated config:")
-            print(json.dumps(bundle, indent=2, ensure_ascii=False))
-            return None
-            
-        effective_prefix = options.custom_prefix if options.custom_prefix else analysis.customer_code
-        config_file_path = self._write_blueprint_to_disk(
-            bundle, template_json_data, template_xlsx_bytes, 
-            effective_prefix, options.bundle_dir_name, options.output_dir
-        )
-        
-        # --- Profiler Report ---
+        # Step 4: Return compiled assets in memory
         loop_profiler.report(title=f"Blueprint Generate Profiler — {path.name}")
         loop_profiler.reset()
-        
-        return config_file_path
+        return bundle, template_doc.to_dict(), template_xlsx_bytes
 
     def _load_workbook_file(self, template_path: Path) -> openpyxl.Workbook:
         """Load Workbook from Excel template path."""
@@ -247,7 +212,7 @@ class BlueprintGenerator:
     ) -> Dict[str, Any]:
         """Compile scanned template analysis into standard blueprint configuration dict."""
         bundle = self.builder.build_config(analysis, fallback_mappings=fallback_mappings)
-        bundle["table_info"] = self._build_table_info(analysis, fallback_mappings=fallback_mappings)
+        bundle["table_info"] = self._build_table_info(analysis)
         
         effective_prefix = custom_prefix if custom_prefix else analysis.customer_code
         if "_meta" in bundle:
@@ -269,32 +234,31 @@ class BlueprintGenerator:
              self.logger.info("✅ Config validation passed (Matches Ideal Structure).")
 
     def _compile_template_assets(self, wb: openpyxl.Workbook, analysis: TemplateAnalysisResult, 
-                                 template_path: Path, existing_template_json: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], bytes]:
-        """Sanitize workbook template and build template JSON layout metadata and XLSX bytes."""
-        layout_metadata = {}
+                                 template_path: Path, existing_template_json: Optional[Dict[str, Any]] = None) -> Tuple[Any, bytes]:
+        """Sanitize workbook template and build TemplateDocument and XLSX bytes."""
+        from core.models.template_document import TemplateDocument, TemplateFingerprint, TemplateLayout
+
+        layouts: Dict[str, TemplateLayout] = {}
         for sheet_analysis in analysis.sheets:
             if sheet_analysis.static_layout:
-                layout_metadata[sheet_analysis.name] = sheet_analysis.static_layout.to_dict()
+                layouts[sheet_analysis.name] = sheet_analysis.static_layout
             else:
                 self.logger.warning(f"  Missing static layout for sheet: {sheet_analysis.name}")
 
         sanitizer = ExcelTemplateSanitizer()
         cleaned_wb = sanitizer.sanitize_template(wb, [sheet.name for sheet in analysis.sheets])
-        
-        preserved_notes = self._preserve_user_overrides(None, layout_metadata, old_data=existing_template_json)
-        
-        fingerprint = {
-            "source_file": template_path.name,
-            "created_at": ict_timestamp()
-        }
-        
-        template_json_data = {
-            "fingerprint": fingerprint,
-            "template_layout": layout_metadata
-        }
-        if preserved_notes:
-            template_json_data["notes"] = preserved_notes
-            
+
+        preserved_notes = self._merge_existing_overrides(layouts, existing_template_json)
+
+        template_doc = TemplateDocument(
+            fingerprint=TemplateFingerprint(
+                source_file=template_path.name,
+                created_at=ict_timestamp(),
+            ),
+            template_layout=layouts,
+            notes=preserved_notes if preserved_notes else None,
+        )
+
         virtual_file = BytesIO()
         try:
             cleaned_wb.save(virtual_file)
@@ -303,142 +267,75 @@ class BlueprintGenerator:
             self.logger.error(f"Failed to save cleaned template to memory: {e}")
             with open(template_path, "rb") as f:
                 template_xlsx_bytes = f.read()
-                
-        return template_json_data, template_xlsx_bytes
 
-    def _write_blueprint_to_disk(self, bundle: dict, template_json_data: dict, template_xlsx_bytes: bytes,
-                                 effective_prefix: str, bundle_dir_name: Optional[str], output_dir: Optional[str]) -> Path:
-        """Write compiled blueprint bundle, layout metadata, and XLSX template files to filesystem."""
-        output_base = Path(output_dir) if output_dir else self.output_base_dir
-        dir_name = bundle_dir_name if bundle_dir_name else effective_prefix
-        config_dir = output_base / dir_name
-        config_dir.mkdir(parents=True, exist_ok=True)
-        
-        variant_suffixes = ("_KH", "_VN")
-        file_prefix = effective_prefix if effective_prefix.upper().endswith(variant_suffixes) else f"{effective_prefix}_KH"
-        
-        config_file = config_dir / f"{file_prefix}_config.json"
-        template_config_file = config_dir / f"{file_prefix}_template.json"
-        template_xlsx = config_dir / f"{file_prefix}.xlsx"
-        
-        # Merge overrides if file already exists
-        preserved_notes = self._preserve_user_overrides(template_config_file, template_json_data["template_layout"])
-        if preserved_notes:
-            template_json_data["notes"] = preserved_notes
-            
-        # Save Template Config JSON
-        self.logger.info(f"Saving template configuration to: {template_config_file.name}")
-        with open(template_config_file, 'w', encoding='utf-8') as f:
-            json.dump(template_json_data, f, indent=2, ensure_ascii=False)
-            
-        # Save Template XLSX
-        try:
-            with open(template_xlsx, 'wb') as f:
-                f.write(template_xlsx_bytes)
-            self.logger.info(f"Saved cleaned template workbook to: {template_xlsx.name}")
-        except Exception as e:
-            self.logger.error(f"Failed to save template file: {e}")
-            
-        # Save Config JSON
-        self.logger.info(f"Saving blueprint configuration to: {config_file.name}")
-        with open(config_file, 'w', encoding='utf-8') as f:
-            json.dump(bundle, f, indent=2, ensure_ascii=False)
-            
-        self.logger.info(f"Blueprint files saved successfully in directory: {config_dir}")
-        
-        return config_file
+        return template_doc, template_xlsx_bytes
 
-    def _preserve_user_overrides(self, template_config_file: Optional[Path], layout_metadata: Dict[str, Any], old_data: Optional[Dict[str, Any]] = None) -> Optional[Any]:
+    def _merge_existing_overrides(
+        self,
+        layouts: Dict[str, Any],
+        existing_template_json: Optional[Dict[str, Any]],
+    ) -> Optional[str]:
         """
-        Preserve user overrides from an existing template config.
-        
-        If an old template JSON exists, carry over any mode-dependent
-        overrides (dict values in template_header_content / template_footer_rows,
-        e.g. {"default":"X","standard":"Y","daf":"Z"}).
-        These are user-entered via Template Inspector and would be lost on regeneration.
-        Also preserves the 'notes' field.
+        Carry over mode-dependent overrides ({"default", "standard", "daf"}) and
+        saved notes from an existing template JSON onto `layouts`.
         """
-        if old_data is None:
-            if template_config_file is None or not template_config_file.exists():
-                return None
-            try:
-                with open(template_config_file, 'r', encoding='utf-8') as f:
-                    old_data = json.load(f)
-            except Exception as e:
-                self.logger.warning(f"   [Override Preservation] Could not read old config file: {e}")
-                return None
-        
-        try:
-            from core.blueprint_generator.internal.scanner.models import TemplateLayout
+        if existing_template_json is None:
+            return None
 
-            preserved_notes = old_data.get("notes")
-            old_layout_dict = old_data.get("template_layout", {})
-            
+        try:
+            from core.models.template_document import TemplateDocument
+
+            previous_doc = TemplateDocument.from_dict(existing_template_json)
+            preserved_notes = previous_doc.notes
+
             override_count = 0
-            for sheet_name, old_sheet in old_layout_dict.items():
-                if sheet_name not in layout_metadata:
-                    continue
-                
-                new_layout = TemplateLayout.from_dict(layout_metadata.get(sheet_name))
-                old_layout = TemplateLayout.from_dict(old_sheet)
-                if not new_layout or not old_layout:
+            for sheet_name, previous_layout in previous_doc.template_layout.items():
+                new_layout = layouts.get(sheet_name)
+                if not new_layout:
                     continue
 
-                overrides_map = {}
-                
-                # Extract from old header
-                for row in old_layout.header_rows:
-                    for cell in row.cells:
-                        if isinstance(cell.value, dict):
-                            overrides_map[(True, row.relative_index, cell.col_index)] = cell.value
-                            
-                # Extract from old footer
-                for row in old_layout.footer_rows:
-                    for cell in row.cells:
-                        if isinstance(cell.value, dict):
-                            overrides_map[(False, row.relative_index, cell.col_index)] = cell.value
+                overrides_by_cell = {}
+                for section, rows in (
+                    ("header", previous_layout.header_rows),
+                    ("footer", previous_layout.footer_rows),
+                ):
+                    for row in rows:
+                        for cell in row.cells:
+                            if isinstance(cell.value, dict):
+                                overrides_by_cell[(section, row.relative_index, cell.col_index)] = cell.value
 
-                # Apply to new header
-                for row in new_layout.header_rows:
-                    for cell in row.cells:
-                        key = (True, row.relative_index, cell.col_index)
-                        if key in overrides_map:
-                            old_val = overrides_map[key]
-                            new_plain = cell.value
-                            preserved_override = {
-                                "default": new_plain if (new_plain is not None and not isinstance(new_plain, dict)) else ""
-                            }
-                            if "standard" in old_val:
-                                preserved_override["standard"] = old_val["standard"]
-                            if "daf" in old_val:
-                                preserved_override["daf"] = old_val["daf"]
-                            cell.value = preserved_override
+                for section, rows in (
+                    ("header", new_layout.header_rows),
+                    ("footer", new_layout.footer_rows),
+                ):
+                    for row in rows:
+                        for cell in row.cells:
+                            key = (section, row.relative_index, cell.col_index)
+                            if key not in overrides_by_cell:
+                                continue
+
+                            previous_overrides = overrides_by_cell[key]
+                            current_value = cell.value
+                            if isinstance(current_value, dict):
+                                default_value = current_value.get("default", "")
+                            elif current_value is not None:
+                                default_value = current_value
+                            else:
+                                default_value = ""
+
+                            merged_value = {"default": default_value}
+                            if "standard" in previous_overrides:
+                                merged_value["standard"] = previous_overrides["standard"]
+                            if "daf" in previous_overrides:
+                                merged_value["daf"] = previous_overrides["daf"]
+                            cell.value = merged_value
                             override_count += 1
 
-                # Apply to new footer
-                for row in new_layout.footer_rows:
-                    for cell in row.cells:
-                        key = (False, row.relative_index, cell.col_index)
-                        if key in overrides_map:
-                            old_val = overrides_map[key]
-                            new_plain = cell.value
-                            preserved_override = {
-                                "default": new_plain if (new_plain is not None and not isinstance(new_plain, dict)) else ""
-                            }
-                            if "standard" in old_val:
-                                preserved_override["standard"] = old_val["standard"]
-                            if "daf" in old_val:
-                                preserved_override["daf"] = old_val["daf"]
-                            cell.value = preserved_override
-                            override_count += 1
-
-                layout_metadata[sheet_name] = new_layout.to_dict()
-            
             if override_count > 0:
                 self.logger.info(f"   [Override Preservation] Merged {override_count} user overrides from existing template.")
             else:
                 self.logger.info("   [Override Preservation] No user overrides found to preserve.")
-            
+
             return preserved_notes
         except Exception as e:
             self.logger.warning(f"   [Override Preservation] Could not merge old overrides: {e}")
@@ -447,17 +344,12 @@ class BlueprintGenerator:
     def _build_table_info(
         self,
         analysis: TemplateAnalysisResult,
-        fallback_mappings: Optional[Dict[str, str]] = None
     ) -> Dict[str, Any]:
         """
         Build the table_info summary index from the analysis result.
-        
+
         This is a flat summary of key template metadata for quick API access.
         """
-        fallback_description = None
-        if fallback_mappings and fallback_mappings.get("col_desc"):
-            fallback_description = fallback_mappings["col_desc"]
-
         hs_code = None
 
         sheets_ordered = sorted(
@@ -466,18 +358,11 @@ class BlueprintGenerator:
             reverse=True
         )
         for sheet in sheets_ordered:
-            if not fallback_description and sheet.static_content_hints:
-                fallback_description = sheet.static_content_hints.get("description_fallback")
-            if not hs_code and sheet.footer_info and sheet.footer_info.hs_code_text:
+            if sheet.footer_info and sheet.footer_info.hs_code_text:
                 hs_code = sheet.footer_info.hs_code_text
-            if fallback_description and hs_code:
                 break
 
-        if not fallback_description:
-            fallback_description = (self._load_mapping_config().get("fallback_strategies") or {}).get("col_desc")
-
         return {
-            "fallback_description": fallback_description,
             "hs_code": hs_code
         }
 

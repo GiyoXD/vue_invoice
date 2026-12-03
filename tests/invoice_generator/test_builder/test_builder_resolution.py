@@ -71,10 +71,10 @@ def test_resolve_columns_packing_list():
     sheet_layout = SheetLayoutModel.model_validate({"structure": {"columns": sheet_config["structure"]["columns"]}})
     
     # Resolve and attach layout mapping properties
-    bundled_columns, column_index_mapping, column_mapping, column_colspan = (
+    active_columns, column_index_mapping, column_mapping, column_colspan = (
         sheet_layout.structure.resolve_mappings(DAF_mode=False, custom_mode=False)
     )
-    sheet_layout.bundled_columns = bundled_columns
+    sheet_layout.active_columns = active_columns
     sheet_layout.column_index_mapping = column_index_mapping
     sheet_layout.column_mapping = column_mapping
     sheet_layout.column_colspan = column_colspan
@@ -90,7 +90,7 @@ def test_resolve_columns_packing_list():
     )
     builder = TableBuilder(config=config)
     
-    bundled_columns, column_mapping, column_colspan = builder._resolve_columns()
+    active_columns, column_mapping, column_colspan = builder._resolve_columns()
     
     # Assert physical column index mappings
     assert column_mapping["col_static"] == 1
@@ -130,10 +130,10 @@ def test_resolve_columns_daf_mode_filtering():
     sheet_layout = SheetLayoutModel.model_validate({"structure": {"columns": sheet_config["structure"]["columns"]}})
     
     # Resolve and attach layout mapping properties in DAF mode
-    bundled_columns, column_index_mapping, column_mapping, column_colspan = (
+    active_columns, column_index_mapping, column_mapping, column_colspan = (
         sheet_layout.structure.resolve_mappings(DAF_mode=True, custom_mode=False)
     )
-    sheet_layout.bundled_columns = bundled_columns
+    sheet_layout.active_columns = active_columns
     sheet_layout.column_index_mapping = column_index_mapping
     sheet_layout.column_mapping = column_mapping
     sheet_layout.column_colspan = column_colspan
@@ -149,12 +149,12 @@ def test_resolve_columns_daf_mode_filtering():
     )
     builder = TableBuilder(config=config)
     
-    bundled_columns, column_mapping, column_colspan = builder._resolve_columns()
+    active_columns, column_mapping, column_colspan = builder._resolve_columns()
     
-    # Assert columns to skip are excluded from bundled_columns
-    assert len(bundled_columns) == 2
-    assert bundled_columns[0].id == "col_a"
-    assert bundled_columns[1].id == "col_c"
+    # Assert columns to skip are excluded from active_columns
+    assert len(active_columns) == 2
+    assert active_columns[0].id == "col_a"
+    assert active_columns[1].id == "col_c"
     
     # Assert physical mapping offsets (col_c maps to physical column index 2)
     assert column_mapping["col_a"] == 1

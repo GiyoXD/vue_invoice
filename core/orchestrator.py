@@ -131,7 +131,7 @@ class Orchestrator:
             from core.blueprint_generator import BlueprintGenerator
             
             # Re-initialize generator to ensure fresh state
-            generator = BlueprintGenerator(self.project_root)
+            generator = BlueprintGenerator()
             
             return generator.analyze(str(template_path), legacy_format=legacy_format, ignore_missing_description=ignore_missing_description)
             
@@ -142,15 +142,12 @@ class Orchestrator:
 
     def generate_blueprint_bundle(self, 
                                 template_path: Path, 
-                                output_dir: Optional[Path] = None, 
                                 custom_prefix: str = None,
                                 runtime_mappings: Dict[str, str] = None,
                                 fallback_mappings: Optional[Dict[str, str]] = None,
-                                bundle_dir_name: str = None,
                                 pricing_mode: str = "standard",
                                 ignore_missing_description: bool = False,
-                                in_memory: bool = False,
-                                existing_template_json: Optional[Dict[str, Any]] = None) -> Any:
+                                existing_template_json: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any], bytes]:
         """
         Wraps BlueprintGenerator.generate.
         Generates the config and clean template bundle.
@@ -158,27 +155,23 @@ class Orchestrator:
         try:
             from core.blueprint_generator.generator import BlueprintGenerator, BlueprintGenerationOptions
             
-            generator = BlueprintGenerator(self.project_root)
+            generator = BlueprintGenerator()
             
             options = BlueprintGenerationOptions(
-                output_dir=str(output_dir) if output_dir else None,
-                dry_run=False,
                 custom_prefix=custom_prefix,
                 runtime_mappings=runtime_mappings,
                 fallback_mappings=fallback_mappings,
-                bundle_dir_name=bundle_dir_name,
                 pricing_mode=pricing_mode,
                 ignore_missing_description=ignore_missing_description,
-                in_memory=in_memory,
                 existing_template_json=existing_template_json
             )
             
-            result_path = generator.generate(
+            result = generator.generate(
                 template_path=str(template_path),
                 options=options
             )
             
-            return result_path
+            return result
             
         except Exception as e:
             import traceback

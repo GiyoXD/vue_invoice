@@ -105,16 +105,40 @@ class SystemConfig:
             return Path(xdg_data_home) / "VueInvoiceManager"
         return Path.home() / ".local" / "share" / "VueInvoiceManager"
 
+    def _resolve_app_data_path(self, env_key: str, relative_subpath: str) -> Path:
+        """Resolve a runtime data path from env var, defaulting under Local AppData."""
+        env_val = os.getenv(env_key)
+        if env_val:
+            path_obj = Path(env_val)
+            if path_obj.is_absolute():
+                return path_obj.resolve()
+            return (PROJECT_ROOT / path_obj).resolve()
+        return (self._default_local_app_data_dir() / relative_subpath).resolve()
+
+    @property
+    def assets_dir(self) -> Path:
+        """Read-only application assets tracked in the repository."""
+        return (PROJECT_ROOT / "assets").resolve()
+
+    @property
+    def master_config_path(self) -> Path:
+        """Read-only master_config.json asset containing default blueprint layout rules."""
+        return self.assets_dir / "master_config.json"
+
+    @property
+    def sqlite_db_path(self) -> Path:
+        """SQLite database file path; defaults to Local AppData."""
+        return self._resolve_app_data_path("SQLITE_DB_PATH", "storage/db/invoice_registry.db")
+
     @property
     def output_dir(self) -> Path:
-        return self._resolve_path("output_dir", "storage/generated", env_key="OUTPUT_DIR")
+        """Directory for generated invoice files; defaults to Local AppData."""
+        return self._resolve_app_data_path("OUTPUT_DIR", "storage/generated")
 
     @property
     def temp_uploads_dir(self) -> Path:
         """Base directory for temporary uploads; defaults to Local AppData."""
-        if os.getenv("TEMP_UPLOADS_DIR"):
-            return self._resolve_path("temp_uploads", "storage/uploads", env_key="TEMP_UPLOADS_DIR")
-        return (self._default_local_app_data_dir() / "temp_uploads").resolve()
+        return self._resolve_app_data_path("TEMP_UPLOADS_DIR", "temp_uploads")
 
     @property
     def invoice_uploads_dir(self) -> Path:
@@ -128,12 +152,13 @@ class SystemConfig:
 
     @property
     def processed_dir(self) -> Path:
-        """Permanent directory for processed invoice JSON files awaiting review."""
-        return self._resolve_path("processed_dir", "storage/processed", env_key="PROCESSED_DIR")
-        
+        """Permanent directory for processed invoice JSON files awaiting review; defaults to Local AppData."""
+        return self._resolve_app_data_path("PROCESSED_DIR", "storage/processed")
+
     @property
     def run_log_dir(self) -> Path:
-        return self._resolve_path("run_log", "run_log", env_key="RUN_LOG_DIR")
+        """Directory for pipeline run logs; defaults to Local AppData."""
+        return self._resolve_app_data_path("RUN_LOG_DIR", "run_log")
 
     @property
     def frontend_dir(self) -> Path:
@@ -142,7 +167,7 @@ class SystemConfig:
     @property
     def template_image_dir(self) -> Path:
         """Directory containing images to be injected into every generated template sheet."""
-        return self._resolve_path("template_image_dir", "storage/template_images", env_key="TEMPLATE_IMAGE_DIR")
+        return self._resolve_path("template_image_dir", "assets/images", env_key="TEMPLATE_IMAGE_DIR")
 
     @property
     def api_port(self) -> int:

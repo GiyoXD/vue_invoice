@@ -48,21 +48,26 @@ def _load_and_extract_tables(
     logger.debug(f"Loading workbook: {source_name}")
 
     with ExcelHandler(input_filepath) as handler:
-        try:
-            sheet = handler.load_sheet(sheet_name=cfg.SHEET_NAME, data_only=True, fallback_to_active=True)
-        except KeyError as e:
-            err = DataValidationError(
-                f"Worksheet '{cfg.SHEET_NAME}' not found in workbook '{source_name}'. {str(e)}"
-            )
-            monitor.log_process_item("Header Validation", status="error", error=err)
-            raise err from e
+        active_sheet = handler.load_sheet(sheet_name=None, data_only=True)
+        candidate_sheets = [active_sheet] + [
+            ws for ws in handler.workbook.worksheets if ws is not active_sheet
+        ]
 
-        actual_sheet_name = sheet.title
-        smart_result = sheet_parser.find_and_map_smart_headers(sheet, parser_mode=parser_mode)
-        if not smart_result:
-            err = RuntimeError("Smart header detection failed.")
+        sheet = None
+        smart_result = None
+        for candidate in candidate_sheets:
+            smart_result = sheet_parser.find_and_map_smart_headers(candidate, parser_mode=parser_mode)
+            if smart_result:
+                sheet = candidate
+                break
+
+        if not smart_result or sheet is None:
+            checked = [ws.title for ws in candidate_sheets]
+            err = RuntimeError(f"Smart header detection failed across sheets: {checked}")
             monitor.log_process_item("Header Detection", status="error", error=err)
             raise err
+
+        actual_sheet_name = sheet.title
 
         header_row, column_mapping = smart_result
         if parser_mode != "summary" and 'col_pallet_count' not in column_mapping:

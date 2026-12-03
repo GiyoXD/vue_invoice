@@ -10,8 +10,6 @@ logger = logging.getLogger(__name__)
 
 # --- File Configuration ---
 INPUT_EXCEL_FILE = "JF.xlsx" # Or specific name for this format, e.g., "JF_Data_2024.xlsx"
-# Specify sheet name, or None to use the active sheet
-SHEET_NAME = "Invoice"
 
 # --- Sheet Parsing Configuration ---
 # Row/Column range to search for the header

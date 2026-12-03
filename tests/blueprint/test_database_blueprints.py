@@ -115,7 +115,7 @@ def test_in_memory_blueprint_generation():
     wb.save(temp_excel_path)
     
     try:
-        # 2. Run Orchestrator.generate_blueprint_bundle with in_memory=True
+        # 2. Run Orchestrator.generate_blueprint_bundle
         orchestrator = Orchestrator()
         config_data, template_json_data, template_xlsx_bytes = orchestrator.generate_blueprint_bundle(
             template_path=temp_excel_path,
@@ -127,7 +127,6 @@ def test_in_memory_blueprint_generation():
                 "Unit Price": "col_unit_price",
                 "Amount": "col_amount"
             },
-            in_memory=True,
             ignore_missing_description=True
         )
         
@@ -569,8 +568,25 @@ def test_blueprint_service_operations(db):
             "customer": "SERVTEST_KH",
             "description": "Mock Database Config"
         },
+        "layout_bundle": {
+            "Invoice": {
+                "data_flow": {
+                    "mappings": {
+                        "col_desc": {"fallback": "INV LEATHER"}
+                    }
+                }
+            },
+            "Packing list": {
+                "data_flow": {
+                    "mappings": {
+                        "col_desc": {"fallback": "COW LEATHER"}
+                    }
+                }
+            }
+        },
         "table_info": {
-            "title": "Invoice"
+            "title": "Invoice",
+            "fallback_description": "STALE VALUE"
         }
     }
     mock_template_layout = {
@@ -624,6 +640,7 @@ def test_blueprint_service_operations(db):
     assert view_data is not None
     assert "template_layout" in view_data
     assert view_data["table_info"]["title"] == "Invoice"
+    assert view_data["table_info"]["fallback_description"] == "COW LEATHER"
 
     # 3. Test cell update
     success = service.update_blueprint_cell("SERVTEST", "KH", "Invoice", "A1", {"default": "New Address"})

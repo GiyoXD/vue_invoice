@@ -116,29 +116,24 @@ def generate_invoice(request: GenerateRequest):
         if price_adj:
             AdjustmentService.apply_price_adjustments(doc, price_adj)
 
-        # Serialize once for disk persistence
+        # Serialize once for disk persistence and response metadata
         full_data = doc.model_dump(by_alias=True, exclude_none=True)
+        json_string = Serializer.serialize_to_json(full_data, indent=4)
 
-        # PERSIST changes to disk
+        # Persist changes to disk atomically; let I/O errors fail the request
+        temp_fd, temp_path = tempfile.mkstemp(
+            suffix='.json.tmp', dir=str(json_path_obj.parent)
+        )
         try:
-            # Atomic write to prevent truncation
-            temp_fd, temp_path = tempfile.mkstemp(
-                suffix='.json.tmp', dir=str(json_path_obj.parent)
-            )
-            try:
-                json_string = Serializer.serialize_to_json(full_data, indent=4)
-                with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
-                    f.write(json_string)
-                    f.flush()
-                    os.fsync(f.fileno())
-                
-                os.replace(temp_path, str(json_path_obj))
-            except Exception:
-                if os.path.exists(temp_path):
-                    os.unlink(temp_path)
-                raise
-        except Exception as e:
-            logger.warning(f"Failed to persist updated JSON to {json_path_obj}: {e}")
+            with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
+                f.write(json_string)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, str(json_path_obj))
+        except Exception:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+            raise
         
         results = []
         errors = []
@@ -289,19 +284,7 @@ def generate_invoice(request: GenerateRequest):
 
         final_payload_files = orchestrator.package_files(generated_files, request.identifier)
             
-        # Read the final saved JSON back to send as metadata to the frontend
-        serialized_metadata = {}
-        metadata_error = None
-        if json_path_obj.exists():
-            try:
-                with open(json_path_obj, 'r', encoding='utf-8') as f:
-                    serialized_metadata = json.load(f)
-            except Exception as e:
-                metadata_error = f"Metadata read failed: {str(e)}"
-                logger.error(f"Failed to read back metadata from {json_path_obj}: {e}")
-        else:
-            metadata_error = f"Metadata file missing after generation: {json_path_obj.name}"
-            logger.warning(metadata_error)
+        serialized_metadata = json.loads(json_string)
 
         return {
             "status": "completed",
@@ -310,7 +293,7 @@ def generate_invoice(request: GenerateRequest):
             "files": final_payload_files,
             "errors": errors if errors else None,
             "metadata": serialized_metadata,
-            "metadata_error": metadata_error  # None on success; non-null means footer_data will be missing
+            "metadata_error": None,
         }
     except Exception as e:
         logger.error("Invoice generation failed", exc_info=True)

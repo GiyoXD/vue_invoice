@@ -64,13 +64,13 @@ class LayoutBuilder:
             header_row=self.sheet_layout.structure.header_row,
             columns=self.sheet_layout.structure.columns,
         )
-        bundled_columns, column_index_mapping, column_mapping, column_colspan = (
+        active_columns, column_index_mapping, column_mapping, column_colspan = (
             structure.resolve_mappings(DAF_mode=daf_mode, custom_mode=custom_mode)
         )
 
         # Configure sheet layout model
         sheet_layout = copy.deepcopy(self.sheet_layout)
-        sheet_layout.bundled_columns = bundled_columns
+        sheet_layout.active_columns = active_columns
         sheet_layout.column_index_mapping = column_index_mapping
         sheet_layout.column_mapping = column_mapping
         sheet_layout.column_colspan = column_colspan

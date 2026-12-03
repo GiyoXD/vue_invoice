@@ -38,7 +38,7 @@ class TableDataMapper:
         self.parent_column_ids = []
         
         if self.sheet_layout:
-            bundled_columns, column_map, column_id_map, _ = (
+            active_columns, column_map, column_id_map, _ = (
                 self.sheet_layout.structure.resolve_mappings(
                     DAF_mode=self.mode.DAF_mode,
                     custom_mode=self.mode.custom_mode
@@ -46,7 +46,7 @@ class TableDataMapper:
             )
             self.column_id_map = column_id_map
             self.column_map = column_map
-            self.parent_column_ids = [col.id for col in bundled_columns if col.children]
+            self.parent_column_ids = [col.id for col in active_columns if col.children]
     
     def resolve(self) -> ResolvedTableData:
         """Main resolution method - transforms raw data into clean ResolvedTableData."""

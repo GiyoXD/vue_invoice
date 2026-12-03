@@ -56,6 +56,8 @@ class BlueprintSchema:
         "col_po": ColumnDefinition(id="col_po", keywords=[], width=28.0),
         "col_item": ColumnDefinition(id="col_item", keywords=[], width=22.14),
         "col_desc": ColumnDefinition(id="col_desc", keywords=[], width=26.0),
+        "col_desc_header": ColumnDefinition(id="col_desc_header", keywords=[]),
+        "col_leather_type": ColumnDefinition(id="col_leather_type", keywords=[], width=20.0),
         "col_qty_header": ColumnDefinition(id="col_qty_header", keywords=[]),
         "col_qty_pcs": ColumnDefinition(id="col_qty_pcs", keywords=[], excel_format="#,##0"),
         "col_qty_sf": ColumnDefinition(id="col_qty_sf", keywords=[], excel_format="#,##0.00"),

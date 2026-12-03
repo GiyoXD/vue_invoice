@@ -240,7 +240,7 @@ class ConfigBuilder:
         """
         try:
             from core.system_config import sys_config
-            master_path = sys_config.blueprints_root / "mapper" / "master_config.json"
+            master_path = sys_config.master_config_path
             
             if not master_path.exists():
                 self.logger.warning(f"Master config not found at {master_path}")
@@ -301,7 +301,10 @@ class ConfigBuilder:
             
             if col.colspan > 1:
                 col_def["colspan"] = col.colspan
-            
+
+            if not col.show_child_headers:
+                col_def["show_child_headers"] = False
+
             # Add children if present
             if col.children:
                 col_def["children"] = []
@@ -357,7 +360,7 @@ class ConfigBuilder:
             header_key = col.header.strip() if getattr(col, "header", None) else ""
             
             # Skip structural columns
-            if col.id in ["col_static", "col_qty_header", "col_no"]:
+            if col.id in ["col_static", "col_qty_header", "col_desc_header", "col_no"]:
                 self.logger.debug(f"    [Skipped]  {col.id} (Structural/Static)")
                 continue
             
@@ -426,9 +429,6 @@ class ConfigBuilder:
                 static_lines = sheet.static_content_hints.get("static_lines", [])
             static_payload["col_static"] = static_lines
 
-        if sheet.static_content_hints and sheet.static_content_hints.get("description_fallback"):
-            static_payload["description_fallback"] = sheet.static_content_hints.get("description_fallback")
-        
         return static_payload
     
     def _build_hs_code(self, sheet: SheetAnalysis) -> Optional[Dict[str, Any]]:

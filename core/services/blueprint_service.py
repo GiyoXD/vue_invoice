@@ -245,10 +245,8 @@ class BlueprintService:
                 custom_prefix=customer_code,
                 runtime_mappings=filtered_mappings if filtered_mappings else None,
                 fallback_mappings=fallback_mappings if fallback_mappings else None,
-                bundle_dir_name=bundle_dir_name or None,
                 pricing_mode=pricing_mode,
                 ignore_missing_description=ignore_missing_description,
-                in_memory=True,
                 existing_template_json=existing_template_json
             )
             
@@ -347,12 +345,14 @@ class BlueprintService:
 
     def list_blueprints(self) -> List[Dict[str, Any]]:
         import datetime
+        from core.models.template_document import TemplateDocument
+
         rows = self.repository.get_all_blueprints()
         templates = []
         for row in rows:
             try:
-                data = row.template_json
-                source = data.get("fingerprint", {}).get("source_file", "Unknown")
+                doc = TemplateDocument.from_dict(row.template_json)
+                source = doc.fingerprint.source_file or "Unknown"
                 templates.append({
                     "name": f"{row.customer_code}_{row.locale}",
                     "customer_code": row.customer_code,
@@ -366,13 +366,36 @@ class BlueprintService:
         return templates
 
     def view_blueprint(self, customer_code: str, locale: str = "KH") -> Optional[Dict[str, Any]]:
+        from core.models.template_document import TemplateDocument
+
         row = self.repository.get_blueprint(customer_code, locale)
         if not row:
             return None
-            
-        data = copy.deepcopy(row.template_json)
+
+        doc = TemplateDocument.from_dict(row.template_json)
+        data = doc.to_dict()
         config_data = copy.deepcopy(row.config_json)
-        info = config_data.get("table_info", {})
+        layout_bundle = config_data.get("layout_bundle", {})
+
+        # Derive fallback_description from the single source of truth in layout_bundle
+        fallback_description = None
+        sheet_items = [
+            (name, conf)
+            for name, conf in layout_bundle.items()
+            if name != "defaults" and isinstance(conf, dict)
+        ]
+        sheet_items.sort(key=lambda item: item[0].lower() == "packing list", reverse=True)
+        for _, sheet_conf in sheet_items:
+            col_desc_rule = sheet_conf.get("data_flow", {}).get("mappings", {}).get("col_desc")
+            if isinstance(col_desc_rule, dict) and col_desc_rule.get("fallback"):
+                fallback_description = col_desc_rule["fallback"]
+                break
+
+        info = dict(config_data.get("table_info", {}))
+        if fallback_description is not None:
+            info["fallback_description"] = fallback_description
+        else:
+            info.pop("fallback_description", None)
         if info:
             if "table_info" not in data:
                 data["table_info"] = {}
@@ -380,7 +403,6 @@ class BlueprintService:
 
         # Inject column mappings so the frontend knows exactly which column is mapped to which system ID
         from core.blueprint_generator.schema import BlueprintSchema
-        layout_bundle = config_data.get("layout_bundle", {})
         column_mappings = {}
         for sheet_name, sheet_conf in layout_bundle.items():
             if not isinstance(sheet_conf, dict):
@@ -404,14 +426,12 @@ class BlueprintService:
 
         # Inject parsed client profile so the Template Inspector can display it
         from core.invoice_generator.extractors.template_client_profile_parser import TemplateClientProfileParser
-        from core.blueprint_generator.internal.scanner.models import TemplateLayout
         from openpyxl.utils import get_column_letter
 
-        invoice_sheet = data.get("template_layout", {}).get("Invoice", {})
-        if invoice_sheet:
-            layout = TemplateLayout.from_dict(invoice_sheet)
+        invoice_layout = doc.template_layout.get("Invoice")
+        if invoice_layout:
             header_content = {}
-            for row_obj in layout.header_rows:
+            for row_obj in invoice_layout.header_rows:
                 r_idx = row_obj.relative_index + 1
                 for cell in row_obj.cells:
                     if cell.value is not None:
@@ -430,17 +450,15 @@ class BlueprintService:
 
     def update_blueprint_cell(self, customer_code: str, locale: str, sheet_name: str, cell_address: str, overrides: Dict[str, str]) -> bool:
         from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
-        from core.blueprint_generator.internal.scanner.models import TemplateLayout, UnitRow, UnitCell
+        from core.models.cell import UnitRow, UnitCell
+        from core.models.template_document import TemplateDocument
+
         row = self.repository.get_blueprint(customer_code, locale)
         if not row:
             return False
-            
-        data = copy.deepcopy(row.template_json)
-        sheet = data.get("template_layout", {}).get(sheet_name)
-        if not sheet:
-            return False
 
-        layout = TemplateLayout.from_dict(sheet)
+        doc = TemplateDocument.from_dict(row.template_json)
+        layout = doc.template_layout.get(sheet_name)
         if not layout:
             return False
 
@@ -502,8 +520,7 @@ class BlueprintService:
             cell.value = curr_map
 
         # Save back to database representation
-        data["template_layout"][sheet_name] = layout.to_dict()
-        row.template_json = data
+        row.template_json = doc.to_dict()
         self.db.commit()
         
         # Clear cache file so it regenerates from updated DB
@@ -511,13 +528,15 @@ class BlueprintService:
         return True
 
     def update_blueprint_notes(self, customer_code: str, locale: str, notes: str) -> bool:
+        from core.models.template_document import TemplateDocument
+
         row = self.repository.get_blueprint(customer_code, locale)
         if not row:
             return False
-            
-        data = copy.deepcopy(row.template_json)
-        data["notes"] = notes
-        row.template_json = data
+
+        doc = TemplateDocument.from_dict(row.template_json)
+        doc.notes = notes
+        row.template_json = doc.to_dict()
         self.db.commit()
         
         # Clear cache

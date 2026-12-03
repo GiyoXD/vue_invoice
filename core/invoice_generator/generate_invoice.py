@@ -84,11 +84,6 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
         except ValueError as e:
             logger.error(f"[_load_resources] Failed to load resources: {e}")
             raise
-        monitor_paths = {
-            'template': str(ctx.paths.get('template', 'unknown')),
-            'config': str(ctx.paths.get('config', 'unknown'))
-        }
-        session.update_logs(header_info={"resolved_paths": monitor_paths})
 
         _prepare_workbooks(ctx)
         
@@ -251,8 +246,8 @@ def _prepare_workbooks(ctx: GeneratorContext):
     logger.debug(f"Initializing clean output workbook (JSON-only mode)")
     
     # REQUIRED: Load JSON template config
-    json_config = ctx.config_loader.get_template_json_config()
-    if not json_config:
+    template_doc = ctx.config_loader.get_template_document()
+    if not template_doc:
         error_msg = f"CRITICAL: No JSON template found for client/config. JSON templates are now REQUIRED. (Missing *_template.json?)"
         logger.critical(error_msg)
         raise ValueError(error_msg)
@@ -287,7 +282,7 @@ def _prepare_workbooks(ctx: GeneratorContext):
 
     # Ensure dynamic sheets defined in JSON config are created as fresh worksheets,
     # removing pre-existing template sheets and old static merges while preserving static/unknown sheets
-    for sheet_name in json_config.keys():
+    for sheet_name in template_doc.template_layout.keys():
         if sheet_name in ctx.output_workbook.sheetnames:
             ctx.output_workbook.remove(ctx.output_workbook[sheet_name])
         ctx.output_workbook.create_sheet(sheet_name)
@@ -296,11 +291,11 @@ def _prepare_workbooks(ctx: GeneratorContext):
     # Reorder sheets so dynamic JSON sheets come first, followed by static template sheets
     sheet_map = {ws.title: ws for ws in ctx.output_workbook.worksheets}
     reordered_sheets = []
-    for sheet_name in json_config.keys():
+    for sheet_name in template_doc.template_layout.keys():
         if sheet_name in sheet_map:
             reordered_sheets.append(sheet_map[sheet_name])
     for ws in ctx.output_workbook.worksheets:
-        if ws.title not in json_config:
+        if ws.title not in template_doc.template_layout:
             reordered_sheets.append(ws)
 
     ctx.output_workbook._sheets = reordered_sheets
@@ -384,8 +379,6 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
 
             if processor and processor.process():
                  session.log_success(sheet_name)
-                 if hasattr(processor, 'header_info'):
-                     session.update_logs(header_info=processor.header_info)
             else:
                  raise RuntimeError(f"Processor failed for sheet '{sheet_name}'")
 

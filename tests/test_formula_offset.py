@@ -3,7 +3,7 @@ from unittest.mock import patch
 import openpyxl
 
 from core.invoice_generator.utils.formula_formatter import shift_formula_coordinates
-from core.blueprint_generator.internal.scanner.models import TemplateLayout
+from core.models.template_document import TemplateLayout
 from core.invoice_generator.builders.json_template_builder import JsonTemplateStateBuilder
 from core.models.cell import UnitRow, UnitCell
 
@@ -315,7 +315,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(layout_dict)
+        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -357,7 +357,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(layout_dict)
+        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -393,7 +393,7 @@ class TestRestoreFooterRowOffset:
             # No original_footer_start_row
         }
 
-        builder = JsonTemplateStateBuilder(layout_dict)
+        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -429,7 +429,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(layout_dict)
+        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 

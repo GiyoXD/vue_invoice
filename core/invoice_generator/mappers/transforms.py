@@ -137,7 +137,7 @@ def resolve_static_placeholders(
     if not static_payload or 'col_static' not in static_payload:
         return static_payload or {}
 
-    desc_str = desc_fallback_str or static_payload.get('description_fallback', "")
+    desc_str = desc_fallback_str
     resolved_static = dict(static_payload)
     static_values = static_payload.get('col_static', [])
     if isinstance(static_values, list):

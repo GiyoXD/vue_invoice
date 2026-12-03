@@ -3,6 +3,7 @@ import logging
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
+from core.models.template_document import TemplateDocument, TemplateLayout
 from .normalizer import normalize_layout, normalize_styling
 
 logger = logging.getLogger(__name__)
@@ -35,10 +36,9 @@ class ConfigStore:
         self._layout_bundle = self.raw_config.get('layout_bundle', {})
         self._data_bundle = self.raw_config.get('data_bundle', {})
         
-        if template_data and "template_layout" in template_data:
-            self.template_json_config = template_data["template_layout"]
-        else:
-            self.template_json_config = template_data
+        self.template_document: Optional[TemplateDocument] = (
+            TemplateDocument.from_dict(template_data) if template_data else None
+        )
             
         logger.debug(f"ConfigStore initialized successfully. Version: {self.version}")
         
@@ -86,7 +86,7 @@ class ConfigStore:
         try:
             from core.system_config import sys_config
             import json
-            master_path = sys_config.blueprints_root / "mapper" / "master_config.json"
+            master_path = sys_config.master_config_path
             if master_path.exists():
                 with open(master_path, 'r', encoding='utf-8') as f:
                     master_data = json.load(f)
@@ -116,9 +116,15 @@ class ConfigStore:
         """Get data configuration for a sheet (mappings, header_info, etc.)."""
         return self._data_bundle.get(sheet_name, {})
         
-    def get_template_json_config(self) -> Optional[Dict[str, Any]]:
-        """Get the loaded sibling template JSON config if available."""
-        return self.template_json_config
+    def get_template_document(self) -> Optional[TemplateDocument]:
+        """Get the parsed TemplateDocument if available."""
+        return self.template_document
+
+    def get_template_layout(self, sheet_name: str) -> Optional[TemplateLayout]:
+        """Get the parsed TemplateLayout for a specific sheet if available."""
+        if not self.template_document:
+            return None
+        return self.template_document.template_layout.get(sheet_name)
     
     def has_static_sheets(self) -> bool:
         """Check if the config explicitly indicates presence of static sheets."""
@@ -133,21 +139,17 @@ class ConfigStore:
         """
         Count the actual number of Excel columns from the template header or layout config.
         """
-        template_config = self.get_template_json_config()
-        if template_config and sheet_name in template_config:
-            sheet_layout = template_config[sheet_name]
-            from core.blueprint_generator.internal.scanner.models import TemplateLayout
-            layout = TemplateLayout.from_dict(sheet_layout)
-            if layout:
-                max_col = 0
-                for row in layout.header_rows:
-                    for cell in row.cells:
-                        max_col = max(max_col, cell.col_index)
-                        if cell.merge:
-                            max_col = max(max_col, cell.merge.max_col)
-                if max_col > 0:
-                    logger.debug(f"[PrintArea] Safe max column {max_col} from template JSON for '{sheet_name}'")
-                    return max_col
+        if self.template_document and sheet_name in self.template_document.template_layout:
+            layout = self.template_document.template_layout[sheet_name]
+            max_col = 0
+            for row in layout.header_rows:
+                for cell in row.cells:
+                    max_col = max(max_col, cell.col_index)
+                    if cell.merge:
+                        max_col = max(max_col, cell.merge.max_col)
+            if max_col > 0:
+                logger.debug(f"[PrintArea] Safe max column {max_col} from template JSON for '{sheet_name}'")
+                return max_col
 
         layout = self.get_layout_config(sheet_name)
         columns = layout.get('structure', {}).get('columns', [])

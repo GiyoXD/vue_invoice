@@ -107,7 +107,7 @@ Write-Host "  🧹 Browser cache-bust token: $cacheBust (hard-refresh with Ctrl+
 if (-not $NoBrowser) {
     Start-Job -ScriptBlock {
         Start-Sleep -Seconds 2
-        Start-Process "http://localhost:$using:Port/frontend/?v=$using:cacheBust"
+        Start-Process "explorer.exe" "http://localhost:$using:Port/frontend/?v=$using:cacheBust"
     } | Out-Null
 }
 

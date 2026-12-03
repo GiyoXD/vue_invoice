@@ -1,4 +1,5 @@
 import { useGeneratorStore } from '../../stores/generatorStore.js';
+import { formatNotices, formatErrors } from '../../utils/noticeFormatter.js';
 import { storeToRefs } from 'pinia';
 import { ref, computed, watch, onMounted, nextTick } from 'vue';
 
@@ -290,13 +291,33 @@ export default {
             </div>
 
             <!-- NORMALIZATION WARNINGS PANEL -->
-            <div v-if="validationWarnings && validationWarnings.length > 0" class="warning-panel mx-5 mb-5">
-                <div class="warning-header mb-2">
-                    <h3 class="m-0 text-amber-400 font-bold text-sm">Data Auto-Correction Notices</h3>
+            <div v-if="formattedWarnings.length > 0" class="warning-panel mx-5 mb-5">
+                <div class="warning-header">
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold">!</span>
+                        <h3>Data Auto-Correction Notices</h3>
+                    </div>
+                    <span class="notice-badge bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                        {{ formattedWarnings.length }} {{ formattedWarnings.length === 1 ? 'notice' : 'notices' }}
+                    </span>
                 </div>
-                <ul class="m-0 pl-5 text-slate-200 text-xs">
-                    <li v-for="(msg, idx) in validationWarnings" :key="idx" class="mb-1">
-                        {{ msg }}
+                <ul class="notice-list">
+                    <li v-for="(item, idx) in formattedWarnings" :key="idx" class="notice-item">
+                        <div class="flex items-start gap-2.5">
+                            <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
+                                <span v-if="item.tableTag" class="notice-badge bg-slate-800 text-slate-300 border border-slate-600/80 font-mono">
+                                    {{ item.tableTag }}
+                                </span>
+                                <span :class="['notice-badge', item.badgeClass]">
+                                    {{ item.category }}
+                                </span>
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                    <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                </p>
+                            </div>
+                        </div>
                     </li>
                 </ul>
             </div>
@@ -304,26 +325,50 @@ export default {
             <!-- ERROR PANEL FOR UPLOAD -->
             <div v-if="uploadError" class="error-panel mx-5 mb-5">
                 <div class="error-header">
-                    <h3 class="text-sm font-bold text-rose-400">Upload / Processing Failed</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">✕</span>
+                        <h3>Upload / Processing Failed</h3>
+                    </div>
+                    <span v-if="uploadError.step" class="notice-badge bg-rose-500/20 text-rose-200 border border-rose-400/30">
+                        {{ uploadError.step }}
+                    </span>
                 </div>
-                <span v-if="uploadError.step" class="error-step text-xs">{{ uploadError.step }}</span>
-                <div class="error-message text-xs" style="white-space: pre-wrap;">{{ uploadError.message }}</div>
+                <ul v-if="formattedUploadErrors.length > 0" class="notice-list">
+                    <li v-for="(item, idx) in formattedUploadErrors" :key="idx" class="error-item">
+                        <div class="flex items-start gap-2.5">
+                            <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
+                                <span v-if="item.tableTag" class="notice-badge bg-slate-800 text-slate-300 border border-slate-600/80 font-mono">
+                                    {{ item.tableTag }}
+                                </span>
+                                <span :class="['notice-badge', item.badgeClass]">
+                                    {{ item.category }}
+                                </span>
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                    <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
                 
                 <div v-if="uploadError.traceback" 
-                     class="traceback-toggle text-xs cursor-pointer py-1 text-slate-400 hover:text-slate-300" 
+                     class="traceback-toggle" 
                      :class="{ open: showUploadTraceback }"
                      @click="showUploadTraceback = !showUploadTraceback">
                      <span>{{ showUploadTraceback ? 'Hide Technical Details' : 'View Technical Details' }}</span>
+                     <span class="chevron">▼</span>
                 </div>
-                <div v-if="uploadError.traceback" class="traceback-content text-xs" :class="{ open: showUploadTraceback }">
-                    <pre class="bg-slate-950 p-3 rounded text-slate-300 overflow-x-auto">{{ uploadError.traceback }}</pre>
+                <div v-if="uploadError.traceback" class="traceback-content" :class="{ open: showUploadTraceback }">
+                    <pre class="m-0 overflow-x-auto">{{ uploadError.traceback }}</pre>
                 </div>
                 
-                <div class="error-actions mt-3 flex flex-wrap gap-2">
-                    <button class="btn-retry text-xs px-3 py-1.5 rounded" @click="retryUpload">Try Again</button>
-                    <button v-if="isWeightError" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded text-xs transition-colors" @click="ignoreTareAndRetry">Bypass Weight Check</button>
-                    <button v-if="uploadError.message && uploadError.message.includes('CBM')" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-medium rounded text-xs transition-colors" @click="ignoreCbmAndRetry">Bypass CBM Check</button>
-                    <button class="btn-copy-error text-xs px-3 py-1.5 rounded" @click="copyError(uploadError)">Copy Error</button>
+                <div class="error-actions">
+                    <button class="btn-retry text-xs px-3 py-1.5 rounded-lg" @click="retryUpload">Try Again</button>
+                    <button v-if="isWeightError" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreTareAndRetry">Bypass Weight Check</button>
+                    <button v-if="uploadError.message && uploadError.message.includes('CBM')" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreCbmAndRetry">Bypass CBM Check</button>
+                    <button class="btn-copy-error text-xs px-3 py-1.5 rounded-lg" @click="copyError(uploadError)">Copy Error</button>
                 </div>
             </div>
 
@@ -623,6 +668,11 @@ export default {
             store.resetGeneratorState();
         };
 
+        const formattedWarnings = computed(() => formatNotices(validationWarnings.value));
+        const formattedUploadErrors = computed(() =>
+            uploadError.value?.message ? formatErrors([uploadError.value.message]) : []
+        );
+
         const clearSearch = () => {
             fileSearchQuery.value = '';
         };
@@ -644,9 +694,11 @@ export default {
             isUploading,
             uploadStatus,
             uploadError,
+            formattedUploadErrors,
             isWeightError,
             showUploadTraceback,
             validationWarnings,
+            formattedWarnings,
             sourceFolderPath,
             availableFiles,
             isLoadingFiles,

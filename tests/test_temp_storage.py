@@ -42,12 +42,33 @@ def test_temp_uploads_dir_override_and_split_subdirs(monkeypatch, tmp_path):
 
 def test_processed_dir_default_and_override(monkeypatch, tmp_path):
     monkeypatch.delenv("PROCESSED_DIR", raising=False)
-    assert sys_config.processed_dir == (PROJECT_ROOT / "storage" / "processed").resolve()
+    local_app_data = tmp_path / "LocalAppData"
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+
+    assert sys_config.processed_dir == (local_app_data / "VueInvoiceManager" / "storage" / "processed").resolve()
     assert sys_config.processed_dir != sys_config.temp_uploads_dir
 
     custom_processed = tmp_path / "perm_processed"
     monkeypatch.setenv("PROCESSED_DIR", str(custom_processed))
     assert sys_config.processed_dir == custom_processed.resolve()
+
+
+def test_runtime_paths_default_to_appdata_and_assets_stay_in_repo(monkeypatch, tmp_path):
+    for key in ("SQLITE_DB_PATH", "OUTPUT_DIR", "RUN_LOG_DIR", "TEMPLATE_IMAGE_DIR"):
+        monkeypatch.delenv(key, raising=False)
+
+    local_app_data = tmp_path / "LocalAppData"
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+    base = (local_app_data / "VueInvoiceManager").resolve()
+
+    assert sys_config.sqlite_db_path == base / "storage" / "db" / "invoice_registry.db"
+    assert sys_config.output_dir == base / "storage" / "generated"
+    assert sys_config.run_log_dir == base / "run_log"
+
+    assert sys_config.master_config_path == (PROJECT_ROOT / "assets" / "master_config.json").resolve()
+    assert sys_config.master_config_path.exists()
+    assert sys_config.template_image_dir == (PROJECT_ROOT / "assets" / "images").resolve()
+    assert (sys_config.template_image_dir / "stamp.png").exists()
 
 
 def test_blueprint_and_invoice_upload_dirs_are_isolated(monkeypatch, tmp_path):

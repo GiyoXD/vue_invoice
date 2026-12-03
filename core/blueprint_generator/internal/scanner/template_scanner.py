@@ -8,11 +8,12 @@ from openpyxl.cell.cell import Cell, MergedCell
 from openpyxl.utils import get_column_letter
 
 from core.utils.loop_profiler import tick
-from .models import (
-    ZoneBoundaries, ColumnInfo, FooterInfo, TemplateLayout,
+from core.models import (
+    TemplateLayout,
     UnitRow, UnitCell, TemplateMerge, CellStyle,
-    FontStyle, AlignmentStyle, FillStyle, BorderStyle
+    FontStyle, AlignmentStyle, FillStyle, BorderStyle,
 )
+from .models import ZoneBoundaries, ColumnInfo, FooterInfo
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,10 @@ services:
       - ./secret.json:/app/secret.json:ro
     environment:
       - PYTHONPATH=.
-      # Store temp uploads in the AppData-backed mount and keep generated output inside container
+      # Point container runtime paths to the AppData-backed host mounts
+      - SQLITE_DB_PATH=/app/storage/db/invoice_registry.db
+      - PROCESSED_DIR=/app/storage/processed
+      - RUN_LOG_DIR=/app/run_log
       - TEMP_UPLOADS_DIR=/app/temp_uploads
       - OUTPUT_DIR=/app/output_inside_docker
     restart: unless-stopped

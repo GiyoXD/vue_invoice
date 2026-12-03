@@ -6,7 +6,7 @@ from .summary import SummaryBuilder
 from .table import (
     TableBuilder,
     TableSectionBuilder,
-    HeaderBuilderStyler,
+    TableHeaderBuilder,
     DataTableBuilderStyler,
     TableFooterBuilder,
 )
@@ -18,7 +18,7 @@ __all__ = [
     'SummaryBuilder',
     'TableBuilder',
     'TableSectionBuilder',
-    'HeaderBuilderStyler',
+    'TableHeaderBuilder',
     'DataTableBuilderStyler',
     'TableFooterBuilder',
 ]

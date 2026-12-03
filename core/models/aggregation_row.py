@@ -31,6 +31,7 @@ class DafRow(BaseModel):
     col_po: str = ""
     col_item: str = ""
     col_desc: str = ""
+    col_leather_type: str = ""
     col_qty_sf: Decimal = Decimal(0)
     col_amount: Decimal = Decimal(0)
     col_net: Decimal = Decimal(0)

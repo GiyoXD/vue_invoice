@@ -120,3 +120,29 @@ def test_end_to_end_jf25057_totals_and_json_roundtrip(tmp_path: Path):
     assert reloaded.footer_data.table_totals == doc.footer_data.table_totals
     for view in ("standard", "custom", "manifest_by_pallet_per_po", "item_merged", "daf"):
         assert getattr(reloaded.aggregations, view) == getattr(doc.aggregations, view)
+
+
+def test_load_and_extract_tables_scans_other_sheet_when_active_has_no_headers(tmp_path: Path):
+    import openpyxl
+    from core.data_parser.main import _load_and_extract_tables
+    from core.utils.pipeline_monitor import PipelineMonitor
+
+    wb = openpyxl.Workbook()
+    ws_data = wb.active
+    ws_data.title = "Sheet1"
+    ws_data.append(["PO", "ITEM", "PCS", "SQFT", "PALLET", "UNIT PRICE", "AMOUNT"])
+    ws_data.append(["PO-101", "ITEM-1", 10, 50.0, 1, 2.0, 100.0])
+
+    ws_notes = wb.create_sheet("NotesTab")
+    ws_notes.append(["Summary report only, no shipping headers"])
+    wb.active = wb.sheetnames.index("NotesTab")
+
+    xlsx_path = tmp_path / "multi_tab.xlsx"
+    wb.save(xlsx_path)
+
+    monitor = PipelineMonitor(xlsx_path, "Data Parser")
+    sheet_name, col_map, tables = _load_and_extract_tables(str(xlsx_path), "default", monitor)
+    assert sheet_name == "Sheet1"
+    assert "col_po" in col_map
+    assert len(tables) == 1
+    assert len(tables[0]) == 1

@@ -27,6 +27,7 @@ class ColumnInfo:
     alignment: str = "center"
     rowspan: int = 1
     colspan: int = 1
+    show_child_headers: bool = True
     children: List['ColumnInfo'] = field(default_factory=list)
     wrap_text: bool = False
 

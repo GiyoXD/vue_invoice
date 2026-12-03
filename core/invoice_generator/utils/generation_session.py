@@ -25,7 +25,6 @@ class GenerationSession:
         self.start_time = None
         self.sheets_processed = []
         self.sheets_failed = []
-        self.header_info = {}
         
         self.status = "pending"
         self.error_message = None
@@ -48,11 +47,6 @@ class GenerationSession:
         logger.error(msg)
         if error:
             logger.debug(traceback.format_exc())
-
-    def update_logs(self, header_info: Dict = None):
-        """Update session logs with header info."""
-        if header_info:
-            self.header_info.update(header_info)
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         duration = time.time() - self.start_time

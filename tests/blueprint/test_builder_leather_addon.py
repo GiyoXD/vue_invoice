@@ -2,9 +2,8 @@ import pytest
 from unittest.mock import MagicMock
 from core.blueprint_generator.internal.builder import ConfigBuilder
 from core.blueprint_generator.internal.scanner import SheetAnalysis
-from core.blueprint_generator.internal.scanner.models import (
-    TemplateLayout, UnitRow, UnitCell, ColumnInfo, FooterInfo
-)
+from core.blueprint_generator.internal.scanner.models import ColumnInfo, FooterInfo
+from core.models import TemplateLayout, UnitRow, UnitCell
 
 def test_config_builder_leather_summary_detection():
     # 1. Create a mock sheet that has the "total of:" and "leather" pattern

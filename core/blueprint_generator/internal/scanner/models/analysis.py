@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Any, Optional
 
 from .table import ColumnInfo, FooterInfo
-from .template import TemplateLayout
+from core.models.template_document import TemplateLayout
 
 @dataclass
 class SheetAnalysis:

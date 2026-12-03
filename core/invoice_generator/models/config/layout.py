@@ -7,6 +7,7 @@ class ColumnDef(BaseModel):
     width: Optional[float] = None
     rowspan: int = 1
     colspan: int = 1
+    show_child_headers: bool = True
     source_field: Optional[str] = None
     skip_in_daf: bool = False
     skip_in_custom: bool = False
@@ -21,7 +22,7 @@ class StructureConfigModel(BaseModel):
         Resolves active columns and computes mappings based on mode filters.
         """
         column_index_mapping = {}
-        bundled_columns = []
+        active_columns = []
         
         if not self.columns:
             return [], {}, {}, {}
@@ -45,7 +46,7 @@ class StructureConfigModel(BaseModel):
                 for i in range(num_columns):
                     column_index_mapping[template_col + i] = output_col + i
                 output_col += num_columns
-                bundled_columns.append(col_def)
+                active_columns.append(col_def)
             
             template_col += num_columns
 
@@ -53,7 +54,7 @@ class StructureConfigModel(BaseModel):
         col_id_mapping = {}
         col_colspan = {}
         col_index = 1
-        for col in bundled_columns:
+        for col in active_columns:
             col_id = col.id
             if col.children:
                 # Parent columns should not be horizontally merged in data rows
@@ -70,7 +71,7 @@ class StructureConfigModel(BaseModel):
                 col_colspan[col_id] = colspan
                 col_index += colspan
 
-        return bundled_columns, column_index_mapping, col_id_mapping, col_colspan
+        return active_columns, column_index_mapping, col_id_mapping, col_colspan
 
 class MappingRuleModel(BaseModel):
     column: Optional[str] = None
@@ -104,7 +105,7 @@ class SheetLayoutModel(BaseModel):
     summary: Optional[FooterConfigModel] = None
 
     # Runtime resolved layout attributes
-    bundled_columns: List[ColumnDef] = Field(default_factory=list)
+    active_columns: List[ColumnDef] = Field(default_factory=list)
     column_mapping: Dict[str, int] = Field(default_factory=dict)
     column_colspan: Dict[str, int] = Field(default_factory=dict)
     column_index_mapping: Dict[int, Optional[int]] = Field(default_factory=dict)

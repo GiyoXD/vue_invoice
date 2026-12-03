@@ -83,14 +83,14 @@ class SheetProcessor(ABC):
         self.layout_builder: Optional[LayoutBuilder] = None
 
     def _load_template_state(self) -> Optional[JsonTemplateStateBuilder]:
-        """Loads JsonTemplateStateBuilder from template json config if present."""
+        """Loads JsonTemplateStateBuilder from parsed TemplateLayout if present."""
         if not self.config_loader:
             return None
-        json_config = self.config_loader.get_template_json_config()
-        if not json_config or self.sheet_name not in json_config:
+        layout = self.config_loader.get_template_layout(self.sheet_name)
+        if not layout:
             return None
         try:
-            return JsonTemplateStateBuilder(sheet_layout_data=json_config[self.sheet_name])
+            return JsonTemplateStateBuilder(layout)
         except Exception as e:
             logger.error(f"Failed to load JsonTemplateStateBuilder for '{self.sheet_name}': {e}")
             return None
@@ -221,14 +221,12 @@ class SheetProcessor(ABC):
             logger.debug("Skipping template footer restoration (no template state builder)")
             return
 
-        actual_num_cols = last_grid.num_columns if last_grid else None
         column_index_mapping = getattr(last_grid, "column_index_mapping", None) if last_grid else None
 
         logger.debug(f"--- RESTORING TEMPLATE FOOTER --- footer_start_row: {current_row}")
-        self.template_state_builder.restore_template_footer(
+        self.template_state_builder.restore_footer(
             target_worksheet=self.output_worksheet,
             footer_start_row=current_row,
-            actual_num_cols=actual_num_cols,
             mode=self.mode.invoice_format,
             layout_state=self.layout_state,
             column_index_mapping=column_index_mapping,

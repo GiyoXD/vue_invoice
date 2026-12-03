@@ -1,7 +1,7 @@
 import pytest
-from core.blueprint_generator.internal.scanner.models import (
+from core.models import (
     TemplateLayout, UnitRow, UnitCell, TemplateMerge,
-    CellStyle, FontStyle, AlignmentStyle, FillStyle, BorderStyle
+    CellStyle, FontStyle, AlignmentStyle, FillStyle, BorderStyle,
 )
 
 def test_template_layout_roundtrip_new_format():
@@ -123,6 +123,51 @@ def test_translate_template_rows_all_hidden_merge():
     assert len(translated) == 1
     # Cell is skipped entirely since no columns in the merge are visible
     assert len(translated[0].cells) == 0
+
+
+def test_template_document_roundtrip_and_validation():
+    from pydantic import ValidationError
+    from core.models.template_document import TemplateDocument, TemplateFingerprint
+
+    row = UnitRow(relative_index=0, height=20.0, cells=[UnitCell(col_index=1, value="Company Header")])
+    doc = TemplateDocument(
+        fingerprint=TemplateFingerprint(source_file="KB_template.xlsx", created_at="2026-09-03T10:00:00"),
+        template_layout={"Invoice": TemplateLayout(header_rows=[row], col_widths={"A": 25.0})},
+        notes="Customer specific notes",
+    )
+
+    serialized = doc.to_dict()
+    assert serialized["fingerprint"] == {"source_file": "KB_template.xlsx", "created_at": "2026-09-03T10:00:00"}
+    assert serialized["notes"] == "Customer specific notes"
+    assert "Invoice" in serialized["template_layout"]
+    assert "header_images" not in serialized["template_layout"]["Invoice"]
+    assert "footer_images" not in serialized["template_layout"]["Invoice"]
+
+    # Legacy DB rows containing dead image keys still parse cleanly and drop them on save
+    legacy_payload = {
+        **serialized,
+        "template_layout": {
+            "Invoice": {**serialized["template_layout"]["Invoice"], "header_images": [], "footer_images": []}
+        },
+    }
+    restored = TemplateDocument.from_dict(legacy_payload)
+    assert restored.fingerprint.source_file == "KB_template.xlsx"
+    assert restored.notes == "Customer specific notes"
+    assert restored.template_layout["Invoice"].header_rows[0].cells[0].value == "Company Header"
+    assert restored.template_layout["Invoice"].col_widths == {"A": 25.0}
+    assert "header_images" not in restored.to_dict()["template_layout"]["Invoice"]
+
+    # Missing required template_layout fails fast
+    with pytest.raises(ValidationError):
+        TemplateDocument.from_dict({"fingerprint": {"source_file": "bad.xlsx"}})
+
+    # Wrong field types fail fast
+    with pytest.raises(ValidationError):
+        TemplateDocument.from_dict({"template_layout": {}, "notes": 12345})
+
+    with pytest.raises(ValidationError):
+        TemplateLayout.from_dict({"col_widths": {"A": "not-a-number"}})
+
 
 
 

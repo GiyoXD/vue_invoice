@@ -15,6 +15,7 @@ def test_daf_empty_input():
         "col_po": "",
         "col_item": "",
         "col_desc": "",
+        "col_leather_type": "",
         "col_qty_sf": Decimal(0),
         "col_amount": Decimal(0),
         "col_net": Decimal(0),
@@ -60,6 +61,7 @@ def test_daf_material_split_buffalo_and_normal():
 
     # Buffalo group is first
     assert res[0]["material_type"] == "buffalo"
+    assert res[0]["col_leather_type"] == "BUFFALO LEATHER"
     assert res[0]["col_qty_sf"] == Decimal("140.5")
     assert res[0]["col_amount"] == Decimal("1405.0")
     assert res[0]["col_net"] == Decimal("280.0")
@@ -70,6 +72,7 @@ def test_daf_material_split_buffalo_and_normal():
 
     # Normal group is second
     assert res[1]["material_type"] == "normal"
+    assert res[1]["col_leather_type"] == "COW LEATHER"
     assert res[1]["col_qty_sf"] == Decimal("50.0")
     assert res[1]["col_amount"] == Decimal("500.0")
     assert res[1]["col_net"] == Decimal("100.0")

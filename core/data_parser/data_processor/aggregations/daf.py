@@ -80,6 +80,7 @@ def _create_empty_row(material_type: str = "normal") -> DAFCompoundingResult:
     row = {
         **{col: "" for col in DAF_CHUNK_COLUMNS},
         "col_desc": "",
+        "col_leather_type": "",
         **{col: decimal.Decimal(0) for col in DAF_SUM_COLUMNS},
         "material_type": material_type,
     }
@@ -142,6 +143,7 @@ def perform_DAF_compounding(
         if has_desc:
             descs = sorted({str(get_row_value(r, "col_desc") or "").strip() for r in g_rows} - {""})
             res_dict["col_desc"] = format_chunks(descs, 1, "", "\n")
+        res_dict["col_leather_type"] = "BUFFALO LEATHER" if mat_type == "buffalo" else "COW LEATHER"
 
         for col in DAF_SUM_COLUMNS:
             summed = decimal_sum_reducer([get_row_value(r, col) for r in g_rows])

@@ -34,7 +34,6 @@ class TableBuilder:
         self.config = config
 
         # Output properties filled after building
-        self.header_info = {}
         self.footer_data = None
         self.data_start_row = -1
         self.data_end_row = -1
@@ -46,7 +45,7 @@ class TableBuilder:
         Writes generated rows to the worksheet and returns success status.
         """
         # Local imports to break circular dependencies
-        from .header import HeaderBuilderStyler as HeaderBuilder
+        from .header import TableHeaderBuilder
         from .data import DataTableBuilderStyler as DataTableBuilder
         from .footer import TableFooterBuilder
 
@@ -55,7 +54,7 @@ class TableBuilder:
         logger.debug(f"[TableBuilder] Building table at row {start_row}")
         
         # 1. Resolve columns (DAF/custom filters & index mappings)
-        bundled_columns, column_mapping, column_colspan = self._resolve_columns()
+        active_columns, column_mapping, column_colspan = self._resolve_columns()
         
         # 2. Setup StyleRegistry and DimensionRegistry
         style_registry = StyleRegistry(self.config.sheet_styling)
@@ -81,16 +80,15 @@ class TableBuilder:
         self.grid = grid
 
         # 5. Build Table Header
-        if bundled_columns:
+        if active_columns:
             try:
-                header_builder = HeaderBuilder(
+                header_builder = TableHeaderBuilder(
                     grid=grid,
-                    start_row=start_row,
-                    bundled_columns=bundled_columns
+                    columns=active_columns
                 )
                 header_builder.build()
             except Exception as e:
-                logger.error(f"[TableBuilder] HeaderBuilder crashed: {e}", exc_info=True)
+                logger.error(f"[TableBuilder] TableHeaderBuilder crashed: {e}", exc_info=True)
                 return False
         else:
             grid.advance_row(2)
@@ -131,7 +129,7 @@ class TableBuilder:
                 if self.data_start_row > 0 and self.data_end_row >= self.data_start_row:
                     self.layout_state.record_data_range(self.data_start_row, self.data_end_row)
 
-                parent_column_ids = [col.id for col in bundled_columns if col.children]
+                parent_column_ids = [col.id for col in active_columns if col.children]
 
                 data_builder = DataTableBuilder(
                     grid=grid,
@@ -217,4 +215,4 @@ class TableBuilder:
         Resolves filtered columns and builds the logical ID to physical column index mapping.
         """
         self.column_index_mapping = self.config.sheet_layout.column_index_mapping
-        return self.config.sheet_layout.bundled_columns, self.config.sheet_layout.column_mapping, self.config.sheet_layout.column_colspan
+        return self.config.sheet_layout.active_columns, self.config.sheet_layout.column_mapping, self.config.sheet_layout.column_colspan

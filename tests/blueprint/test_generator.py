@@ -49,10 +49,8 @@ def test_generator_build_table_info():
     generator = BlueprintGenerator()
     
     # Mock template analysis result with 2 sheets
-    # PL sheet: has description fallback "MOCK DESC"
-    # INV sheet: has description fallback "INV DESC"
-    # Sourcing algorithm should prefer "Packing list" sheet description fallback
-    
+    # Sourcing algorithm should prefer "Packing list" sheet hs_code
+    # and NOT duplicate fallback_description in table_info
     sheet_pl = MagicMock(spec=SheetAnalysis)
     sheet_pl.name = "Packing list"
     sheet_pl.static_content_hints = {"description_fallback": "MOCK DESC"}
@@ -69,16 +67,18 @@ def test_generator_build_table_info():
     analysis.sheets = [sheet_inv, sheet_pl]
     
     table_info = generator._build_table_info(analysis)
-    assert table_info["fallback_description"] == "MOCK DESC"
+    assert "fallback_description" not in table_info
     assert table_info["hs_code"] == "HS 4107"
 
 
 def test_generator_preserve_user_overrides():
+    from core.models import TemplateLayout
+
     generator = BlueprintGenerator()
     
-    # Mock newly generated layout metadata
-    layout_metadata = {
-        "Invoice": {
+    # Mock newly generated typed TemplateLayout map
+    layouts = {
+        "Invoice": TemplateLayout.model_validate({
             "header_rows": [
                 {
                     "relative_index": 0,
@@ -97,7 +97,7 @@ def test_generator_preserve_user_overrides():
                 }
             ],
             "col_widths": {}
-        }
+        })
     }
     
     # Mock old template config data
@@ -132,29 +132,110 @@ def test_generator_preserve_user_overrides():
         }
     }
     
-    preserved_notes = generator._preserve_user_overrides(None, layout_metadata, old_data=old_data)
+    preserved_notes = generator._merge_existing_overrides(layouts, old_data)
     
     assert preserved_notes == "User saved notes"
-    sheet = layout_metadata["Invoice"]
+    sheet = layouts["Invoice"]
     
     # A1 override should merge the NEW default value with the OLD standard/daf overrides
-    row0 = next(r for r in sheet["header_rows"] if r["relative_index"] == 0)
-    cell_a1 = next(c for c in row0["cells"] if c["col_index"] == 1)
-    assert isinstance(cell_a1["value"], dict)
-    assert cell_a1["value"]["default"] == "New Value A1"
-    assert cell_a1["value"]["standard"] == "Override Standard"
-    assert cell_a1["value"]["daf"] == "Override Daf"
+    row0 = next(r for r in sheet.header_rows if r.relative_index == 0)
+    cell_a1 = next(c for c in row0.cells if c.col_index == 1)
+    assert isinstance(cell_a1.value, dict)
+    assert cell_a1.value["default"] == "New Value A1"
+    assert cell_a1.value["standard"] == "Override Standard"
+    assert cell_a1.value["daf"] == "Override Daf"
     
     # B2 was not overridden in old, so it remains a plain string
-    cell_b2 = next(c for c in row0["cells"] if c["col_index"] == 2)
-    assert cell_b2["value"] == "New Value B2"
+    cell_b2 = next(c for c in row0.cells if c.col_index == 2)
+    assert cell_b2.value == "New Value B2"
     
     # Footer row relative_index=0 col_index=1 should merge the NEW default with the OLD overrides
-    frow0 = next(r for r in sheet["footer_rows"] if r["relative_index"] == 0)
-    fcell1 = next(c for c in frow0["cells"] if c["col_index"] == 1)
-    assert isinstance(fcell1["value"], dict)
-    assert fcell1["value"]["default"] == "New Footer 1"
-    assert fcell1["value"]["standard"] == "Override Footer Standard"
+    frow0 = next(r for r in sheet.footer_rows if r.relative_index == 0)
+    fcell1 = next(c for c in frow0.cells if c.col_index == 1)
+    assert isinstance(fcell1.value, dict)
+    assert fcell1.value["default"] == "New Footer 1"
+    assert fcell1.value["standard"] == "Override Footer Standard"
+
+
+def test_generator_merge_existing_overrides_preserves_default_on_dict_cells():
+    from core.models import TemplateLayout
+
+    generator = BlueprintGenerator()
+    layouts = {
+        "Invoice": TemplateLayout.model_validate({
+            "header_rows": [
+                {
+                    "relative_index": 0,
+                    "cells": [{"col_index": 1, "value": "New Value A1"}],
+                }
+            ],
+            "footer_rows": [
+                {
+                    "relative_index": 0,
+                    "cells": [{"col_index": 1, "value": "New Footer 1"}],
+                }
+            ],
+            "col_widths": {},
+        })
+    }
+    old_data = {
+        "notes": "User saved notes",
+        "template_layout": {
+            "Invoice": {
+                "header_rows": [
+                    {
+                        "relative_index": 0,
+                        "cells": [
+                            {
+                                "col_index": 1,
+                                "value": {
+                                    "default": "Old Plain",
+                                    "standard": "Override Standard",
+                                    "daf": "Override Daf",
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "footer_rows": [
+                    {
+                        "relative_index": 0,
+                        "cells": [
+                            {
+                                "col_index": 1,
+                                "value": {
+                                    "default": "Old Footer",
+                                    "standard": "Override Footer Standard",
+                                    "daf": "Override Footer Daf",
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "col_widths": {},
+            }
+        },
+    }
+
+    generator._merge_existing_overrides(layouts, old_data)
+    preserved_notes = generator._merge_existing_overrides(layouts, old_data)
+
+    assert preserved_notes == "User saved notes"
+    sheet = layouts["Invoice"]
+
+    hcell = next(c for c in sheet.header_rows[0].cells if c.col_index == 1)
+    assert hcell.value == {
+        "default": "New Value A1",
+        "standard": "Override Standard",
+        "daf": "Override Daf",
+    }
+
+    fcell = next(c for c in sheet.footer_rows[0].cells if c.col_index == 1)
+    assert fcell.value == {
+        "default": "New Footer 1",
+        "standard": "Override Footer Standard",
+        "daf": "Override Footer Daf",
+    }
 
 
 def test_generator_analyze_and_generate_in_memory(tmp_path):
@@ -173,7 +254,7 @@ def test_generator_analyze_and_generate_in_memory(tmp_path):
     # Test generate in_memory
     bundle, template_json_data, template_xlsx_bytes = generator.generate(
         template_path=str(template_file),
-        options=BlueprintGenerationOptions(in_memory=True, pricing_mode="standard")
+        options=BlueprintGenerationOptions(pricing_mode="standard")
     )
     
     assert isinstance(bundle, dict)
@@ -184,40 +265,6 @@ def test_generator_analyze_and_generate_in_memory(tmp_path):
     assert isinstance(template_json_data, dict)
     assert "Invoice" in template_json_data["template_layout"]
     assert isinstance(template_xlsx_bytes, bytes)
-
-
-def test_generator_generate_to_disk(tmp_path):
-    template_file = tmp_path / "MOCK_template.xlsx"
-    create_valid_test_xlsx(template_file)
-    
-    output_dir = tmp_path / "output_bundled"
-    generator = BlueprintGenerator(output_base_dir=output_dir)
-    
-    # Test file-based generation
-    config_file_path = generator.generate(
-        template_path=str(template_file),
-        options=BlueprintGenerationOptions(output_dir=str(output_dir), custom_prefix="CUSTOMCUST")
-    )
-    
-    assert config_file_path is not None
-    assert config_file_path.exists()
-    
-    # Check directory structure and file names
-    config_dir = output_dir / "CUSTOMCUST"
-    assert config_dir.exists()
-    
-    config_file = config_dir / "CUSTOMCUST_KH_config.json"
-    template_file_json = config_dir / "CUSTOMCUST_KH_template.json"
-    template_xlsx = config_dir / "CUSTOMCUST_KH.xlsx"
-    
-    assert config_file.exists()
-    assert template_file_json.exists()
-    assert template_xlsx.exists()
-    
-    # Verify content
-    with open(config_file, 'r', encoding='utf-8') as f:
-        config_data = json.load(f)
-        assert config_data["_meta"]["customer"] == "CUSTOMCUST"
 
 
 def test_tabular_scanner_parent_header_override():
@@ -309,5 +356,55 @@ def test_tabular_scanner_fails_fast_on_nested_mappings():
     nested_config = {"header_text_mappings": {"mappings": {"PO": "col_po"}}}
     with pytest.raises(ValueError, match="Legacy nested 'mappings'"):
         scan_columns(ws, header_row=1, data_start_row=2, mapping_config=nested_config)
+
+
+def test_tabular_scanner_single_row_merged_header_does_not_scan_data_row_as_children():
+    from openpyxl import Workbook
+    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+
+    wb = Workbook()
+    ws = wb.active
+    ws.cell(row=1, column=1, value="P.O. No")
+    ws.cell(row=1, column=2, value="Description")
+    ws.merge_cells(start_row=1, start_column=2, end_row=1, end_column=3)
+    ws.cell(row=1, column=4, value="ITEM No")
+
+    # Data row directly below single-row header (not matching L ... + LEATHER)
+    ws.cell(row=2, column=1, value="PO-001")
+    ws.cell(row=2, column=2, value="SOME RANDOM PRODUCT")
+    ws.cell(row=2, column=3, value="EXTRA NOTE")
+    ws.cell(row=2, column=4, value="ITEM-1")
+
+    cols = scan_columns(ws, header_row=1, data_start_row=2)
+    desc_col = next(c for c in cols if c.col_index == 2)
+    assert desc_col.id == "col_desc"
+    assert desc_col.colspan == 2
+    assert desc_col.children == []
+
+
+def test_tabular_scanner_detects_split_description_leather_pattern():
+    from openpyxl import Workbook
+    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+
+    wb = Workbook()
+    ws = wb.active
+    ws.cell(row=1, column=1, value="P.O. No")
+    ws.cell(row=1, column=2, value="Description")
+    ws.merge_cells(start_row=1, start_column=2, end_row=1, end_column=3)
+    ws.cell(row=1, column=4, value="ITEM No")
+
+    # First data row matches L <text> on left and LEATHER on right
+    ws.cell(row=2, column=1, value="PT2N381/PT2NL17")
+    ws.cell(row=2, column=2, value="L LEESWORTH BUFFALO DARK BROWN\nL LEESWORTH BUFFALO OCEAN U43809")
+    ws.cell(row=2, column=3, value="BUFFALO LEATHER")
+    ws.cell(row=2, column=4, value="140478/140491")
+
+    cols = scan_columns(ws, header_row=1, data_start_row=2)
+    desc_parent = next(c for c in cols if c.col_index == 2)
+    assert desc_parent.id == "col_desc_header"
+    assert desc_parent.colspan == 2
+    assert desc_parent.show_child_headers is False
+    assert [c.id for c in desc_parent.children] == ["col_desc", "col_leather_type"]
+    assert [c.col_index for c in desc_parent.children] == [2, 3]
 
 

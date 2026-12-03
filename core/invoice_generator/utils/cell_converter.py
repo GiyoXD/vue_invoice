@@ -194,12 +194,104 @@ _alignment_cache = {}
 _fill_cache = {}
 _border_cache = {}
 
+
+def _normalize_argb_color(color: Optional[str]) -> Optional[str]:
+    """Normalize a hex color string to 8-char aRGB for OpenPyXL, returning None for theme/auto/invalid values."""
+    if not color:
+        return None
+    if color.startswith("theme-") or color.lower() == "auto" or color == "00000000":
+        return None
+    cleaned = color.lstrip("#")
+    if len(cleaned) == 6:
+        cleaned = "FF" + cleaned
+    if len(cleaned) == 8:
+        try:
+            int(cleaned, 16)
+            return cleaned
+        except ValueError:
+            return None
+    return None
+
+
+def apply_cell_style(cell_obj: Any, style: CellStyle) -> None:
+    """Apply a typed CellStyle model onto an OpenPyXL cell using shared style caches."""
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+
+    if style.font:
+        font = style.font
+        color = _normalize_argb_color(font.color)
+        key = (font.name, font.size, font.bold, font.italic, color)
+        if key not in _font_cache:
+            kwargs: Dict[str, Any] = {}
+            if font.name:
+                kwargs["name"] = font.name
+            if font.size:
+                kwargs["size"] = font.size
+            if font.bold:
+                kwargs["bold"] = font.bold
+            if font.italic:
+                kwargs["italic"] = font.italic
+            if color:
+                kwargs["color"] = color
+            _font_cache[key] = Font(**kwargs)
+        cell_obj.font = _font_cache[key]
+
+    if style.alignment:
+        align = style.alignment
+        key = (align.horizontal, align.vertical, align.wrap_text)
+        if key not in _alignment_cache:
+            kwargs = {}
+            if align.horizontal:
+                kwargs["horizontal"] = align.horizontal
+            if align.vertical:
+                kwargs["vertical"] = align.vertical
+            if align.wrap_text:
+                kwargs["wrap_text"] = align.wrap_text
+            _alignment_cache[key] = Alignment(**kwargs)
+        cell_obj.alignment = _alignment_cache[key]
+
+    if style.fill and style.fill.fill_type and style.fill.fill_type != "none":
+        fill = style.fill
+        color = _normalize_argb_color(fill.color)
+        key = (fill.fill_type, color)
+        if key not in _fill_cache:
+            if color:
+                _fill_cache[key] = PatternFill(
+                    fill_type=fill.fill_type,
+                    start_color=color,
+                    end_color=color,
+                )
+            elif fill.fill_type != "solid":
+                _fill_cache[key] = PatternFill(fill_type=fill.fill_type)
+            else:
+                _fill_cache[key] = None
+        if _fill_cache[key] is not None:
+            cell_obj.fill = _fill_cache[key]
+
+    if style.border:
+        border = style.border
+        key = (border.left, border.right, border.top, border.bottom)
+        if key not in _border_cache:
+            kwargs = {}
+            if border.left:
+                kwargs["left"] = Side(style=border.left)
+            if border.right:
+                kwargs["right"] = Side(style=border.right)
+            if border.top:
+                kwargs["top"] = Side(style=border.top)
+            if border.bottom:
+                kwargs["bottom"] = Side(style=border.bottom)
+            _border_cache[key] = Border(**kwargs)
+        cell_obj.border = _border_cache[key]
+
+    if style.number_format:
+        cell_obj.number_format = style.number_format
+
+
 def write_models_to_worksheet(ws: Worksheet, rows: List[UnitRow], start_row: int = 1) -> None:
     """
     Writes a list of UnitRow models to an openpyxl Worksheet starting at start_row.
     """
-    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-
     for row_model in rows:
         target_row_idx = start_row + row_model.relative_index
         
@@ -216,57 +308,7 @@ def write_models_to_worksheet(ws: Worksheet, rows: List[UnitRow], start_row: int
             
             # Set styles
             if cell_model.style:
-                if cell_model.style.font:
-                    font = cell_model.style.font
-                    key = (font.name, font.size, font.bold, font.italic, font.color)
-                    if key not in _font_cache:
-                        kwargs = {}
-                        if font.name: kwargs['name'] = font.name
-                        if font.size: kwargs['size'] = font.size
-                        if font.bold: kwargs['bold'] = font.bold
-                        if font.italic: kwargs['italic'] = font.italic
-                        if font.color: kwargs['color'] = font.color
-                        _font_cache[key] = Font(**kwargs)
-                    cell_obj.font = _font_cache[key]
-                    
-                if cell_model.style.alignment:
-                    align = cell_model.style.alignment
-                    key = (align.horizontal, align.vertical, align.wrap_text)
-                    if key not in _alignment_cache:
-                        kwargs = {}
-                        if align.horizontal: kwargs['horizontal'] = align.horizontal
-                        if align.vertical: kwargs['vertical'] = align.vertical
-                        if align.wrap_text: kwargs['wrap_text'] = align.wrap_text
-                        _alignment_cache[key] = Alignment(**kwargs)
-                    cell_obj.alignment = _alignment_cache[key]
-                    
-                if cell_model.style.fill:
-                    fill = cell_model.style.fill
-                    key = (fill.fill_type, fill.color)
-                    if key not in _fill_cache:
-                        if fill.fill_type == "solid" and fill.color:
-                            _fill_cache[key] = PatternFill(fill_type="solid", fgColor=fill.color)
-                        elif fill.fill_type:
-                            _fill_cache[key] = PatternFill(fill_type=fill.fill_type)
-                        else:
-                            _fill_cache[key] = None
-                    if _fill_cache[key] is not None:
-                        cell_obj.fill = _fill_cache[key]
-                        
-                if cell_model.style.border:
-                    border = cell_model.style.border
-                    key = (border.left, border.right, border.top, border.bottom)
-                    if key not in _border_cache:
-                        kwargs = {}
-                        if border.left: kwargs['left'] = Side(style=border.left)
-                        if border.right: kwargs['right'] = Side(style=border.right)
-                        if border.top: kwargs['top'] = Side(style=border.top)
-                        if border.bottom: kwargs['bottom'] = Side(style=border.bottom)
-                        _border_cache[key] = Border(**kwargs)
-                    cell_obj.border = _border_cache[key]
-                    
-                if cell_model.style.number_format:
-                    cell_obj.number_format = cell_model.style.number_format
+                apply_cell_style(cell_obj, cell_model.style)
                     
             # Apply merges
             if cell_model.merge:

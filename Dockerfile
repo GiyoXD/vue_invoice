@@ -18,11 +18,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy application source code
+# Copy application source code and static assets
 COPY api/ ./api/
+COPY assets/ ./assets/
 COPY core/ ./core/
 COPY frontend/ ./frontend/
-COPY storage/ ./default_storage/
 
 # Copy and set up entrypoint script
 COPY docker_entrypoint.sh /app/

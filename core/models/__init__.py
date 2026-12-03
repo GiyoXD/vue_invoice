@@ -20,6 +20,11 @@ from .invoice_document import (
     FooterData,
     Aggregations,
 )
+from .template_document import (
+    TemplateFingerprint,
+    TemplateLayout,
+    TemplateDocument,
+)
 
 __all__ = [
     "FontStyle",
@@ -41,4 +46,7 @@ __all__ = [
     "FooterTotals",
     "FooterData",
     "Aggregations",
+    "TemplateFingerprint",
+    "TemplateLayout",
+    "TemplateDocument",
 ]

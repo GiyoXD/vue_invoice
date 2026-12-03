@@ -79,4 +79,5 @@ def validate_weight_integrity(
                 else:
                     logger.warning(f"{prefix} Ignored: {error_msg}")
                     if monitor:
-                        monitor.log_warning(f"Ignored: {error_msg}")
+                        table_prefix = f"[{table_id_str}] " if table_id_str else ""
+                        monitor.log_warning(f"{table_prefix}Ignored: {error_msg}")

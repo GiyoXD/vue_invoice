@@ -84,6 +84,7 @@ class DAFCompoundingResult(TypedDict):
     col_po: str
     col_item: str
     col_desc: str
+    col_leather_type: str
     col_qty_sf: decimal.Decimal
     col_amount: decimal.Decimal
     col_net: decimal.Decimal

@@ -1,237 +1,35 @@
 import logging
-import copy
 from typing import List, Dict, Any, Optional
 from openpyxl.worksheet.worksheet import Worksheet
-from openpyxl.styles import Font, PatternFill, Border, Side, Alignment, Color
 from openpyxl.utils import get_column_letter
-from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
-from core.blueprint_generator.internal.scanner.models import TemplateLayout, ZoneBoundaries
+from core.models.template_document import TemplateLayout
 from core.models.cell import UnitRow, UnitCell, TemplateMerge
+from core.invoice_generator.utils.cell_converter import apply_cell_style
 from core.invoice_generator.utils.formula_formatter import shift_formula_coordinates
-
-# Utils
 
 logger = logging.getLogger(__name__)
 
+
+def _max_row_offset(rows: List[UnitRow]) -> int:
+    """Return the furthest relative row index reached by any row or merged cell, or -1 if empty."""
+    return max(
+        (r.relative_index + max((c.merge.row_span - 1 for c in r.cells if c.merge), default=0) for r in rows),
+        default=-1,
+    )
+
+
 class JsonTemplateStateBuilder:
     """
-    JsonTemplateStateBuilder: Reconstructs Excel template state from JSON configuration.
-
-    This builder reconstructs template visual state (headers, footers, styles, merges, dimensions)
-    from a JSON dictionary using TemplateLayout model objects (UnitRow, UnitCell, CellStyle, TemplateMerge).
-    
-    It uses a single unified `restore_rows()` method to write any list of UnitRow objects
-    to a worksheet at a given position — no separate code paths for header vs footer.
-
-    Key Responsibilities:
-    1.  **Parsing**: Initializes TemplateLayout from JSON and calculates boundaries.
-    2.  **Style Reconstruction**: Re-creates OpenPyXL style objects (Font, Border, Fill, Alignment) from model dicts.
-    3.  **Restoration**: Uses `restore_rows()` to write UnitRow model objects directly to a worksheet.
-
-    Usage:
-        layout_data = loaded_json['template_layout']['Invoice']
-        builder = JsonTemplateStateBuilder(layout_data)
-        
-        # Later, apply to a target worksheet:
-        builder.restore_header_only(target_ws)
-        builder.restore_template_footer(target_ws, footer_start_row=50)
+    Reconstructs Excel template state (headers, footers, styles, merges, dimensions)
+    from a parsed TemplateLayout model onto an OpenPyXL worksheet.
     """
-    
-    def __init__(self, sheet_layout_data: Dict[str, Any]):
-        """
-        Initialize and populate state from JSON data.
-        
-        Args:
-            sheet_layout_data: The dictionary for a specific sheet from the layout_template.json
-                               (e.g., loaded_json['template_layout']['Invoice'])
-        """
-        self.layout_data = sheet_layout_data
-        
-        # DEBUG INPUT
-        logger.debug(f"[JsonTemplateStateBuilder] __init__ INPUT: sheet_layout_data keys={list(sheet_layout_data.keys()) if sheet_layout_data else 'None'}")
-        
-        # Boundaries
-        self.boundaries: Optional[ZoneBoundaries] = None
-        
-        # Dimensions
-        self.min_row = 1
-        self.max_row = 1
-        self.min_col = 1
-        self.max_col = 1
-        
-        # Parse the JSON data immediately
-        self._parse_layout_data()
 
-    def _parse_layout_data(self):
-        """
-        Parses the JSON layout data into TemplateLayout model and calculates boundaries.
-        All row/cell/style data lives in self.layout_obj — no intermediate dicts.
-        """
-        logger.debug("[JsonTemplateStateBuilder] Parsing Layout Data")
-        
-        # Initialize TemplateLayout from dict
-        self.layout_obj = TemplateLayout.from_dict(self.layout_data)
-        
-        # 2. Calculate header boundaries
-        header_end_row = 0
-        max_col = 1
-        for row in self.layout_obj.header_rows:
-            row_max_span = max((c.merge.row_span - 1 for c in row.cells if c.merge), default=0)
-            r_idx = row.relative_index + 1 + row_max_span
-            header_end_row = max(header_end_row, r_idx)
-            for cell in row.cells:
-                max_col = max(max_col, cell.col_index)
-                if cell.merge:
-                    max_col = max(max_col, cell.merge.max_col)
-        self.max_col = max_col
-
-        # 2. Calculate footer boundaries
-        template_footer_start_row = -1
-        template_footer_end_row = -1
-        if self.layout_obj.footer_rows:
-            if header_end_row <= 0:
-                logger.error(
-                    "[JsonTemplateStateBuilder] header_end_row is 0 or negative — "
-                    "cannot safely place footer. template_footer_start_row set to -1. "
-                    "Check that header_content is non-empty in the layout JSON."
-                )
-            else:
-                template_footer_start_row = header_end_row + 1
-            max_rel_idx = max(
-                (r.relative_index + max((c.merge.row_span - 1 for c in r.cells if c.merge), default=0) for r in self.layout_obj.footer_rows),
-                default=-1
-            )
-            template_footer_end_row = (template_footer_start_row + max_rel_idx) if max_rel_idx >= 0 else -1
-            
-            # Update max_col based on footer cells
-            for row in self.layout_obj.footer_rows:
-                for cell in row.cells:
-                    self.max_col = max(self.max_col, cell.col_index)
-                    if cell.merge:
-                        self.max_col = max(self.max_col, cell.merge.max_col)
-        
-
-        
-        if template_footer_end_row > 0:
-            self.max_row = template_footer_end_row
-        elif header_end_row > 0:
-            self.max_row = header_end_row
-        else:
-            self.max_row = 1
-
-        self.boundaries = ZoneBoundaries(
-            header_row=header_end_row + 1,
-            data_start_row=header_end_row + 2,
-            footer_row=template_footer_start_row - 1 if template_footer_start_row > 0 else None,
-            max_col=self.max_col
-        )
-
-    # --- Boundaries Compatibility Properties ---
+    def __init__(self, sheet_layout: TemplateLayout):
+        self.layout_obj: TemplateLayout = sheet_layout
 
     @property
     def header_end_row(self) -> int:
-        return self.boundaries.header_row - 1 if self.boundaries else -1
-
-    @property
-    def template_footer_start_row(self) -> int:
-        if not self.boundaries or self.boundaries.footer_row is None:
-            return -1
-        return self.boundaries.footer_row + 1
-
-    @property
-    def template_footer_end_row(self) -> int:
-        if not self.boundaries or self.boundaries.footer_row is None:
-            return -1
-        max_rel_idx = max(
-            (r.relative_index + max((c.merge.row_span - 1 for c in r.cells if c.merge), default=0) for r in self.layout_obj.footer_rows),
-            default=-1
-        )
-        return (self.template_footer_start_row + max_rel_idx) if max_rel_idx >= 0 else -1
-
-    # --- Style Helpers ---
-
-    def _parse_color(self, c_val) -> Optional[str]:
-        if not c_val: return None
-        if isinstance(c_val, dict):
-            if 'rgb' in c_val:
-                c_val = c_val['rgb']
-            else:
-                return None
-        
-        if isinstance(c_val, str):
-            if c_val.startswith("theme-"):
-                return None
-            if c_val.lower() == 'auto' or c_val == '00000000':
-                return None
-            
-            # Clean and normalize hex
-            c_val = c_val.lstrip('#')
-            # Handle standard RGB (e.g. openpyxl might spit out 6 chars or users might enter it)
-            if len(c_val) == 6:
-                return 'FF' + c_val
-            if len(c_val) == 8:
-                # Basic check for hex characters
-                try:
-                    int(c_val, 16)
-                    return c_val
-                except ValueError:
-                    return None
-        return None
-
-    def _create_font(self, d: Dict) -> Optional[Font]:
-        if not d: return None
-        # Handle color dict/str safely
-        color = self._parse_color(d.get('color'))
-             
-        return Font(
-            name=d.get('name'),
-            size=d.get('size'),
-            bold=d.get('bold'),
-            italic=d.get('italic'),
-            strike=d.get('strike'),
-            underline=d.get('underline'),
-            color=color
-        )
-        
-    def _create_fill(self, d: Dict) -> Optional[PatternFill]:
-        if not d: return None
-        if not d.get('type') or d.get('type') == 'none': return None
-        
-        fgColor = self._parse_color(d.get('color'))
-        if not fgColor: return None
-        
-        return PatternFill(
-            fill_type=d.get('type'),
-            start_color=fgColor,
-            end_color=fgColor # Simple solid fill assumption
-        )
-        
-    def _create_border(self, d: Dict) -> Optional[Border]:
-        if not d: return None
-        def _side(s_data):
-            if not s_data: return None
-            # s_data might be simple style string or dict? 
-            # Review sanitizer: "left": cell.border.left.style
-            # It saves just the style string (e.g. 'thin', 'medium')
-            return Side(style=s_data) if s_data else None
-
-        return Border(
-            left=_side(d.get('left')),
-            right=_side(d.get('right')),
-            top=_side(d.get('top')),
-            bottom=_side(d.get('bottom'))
-        )
-
-    def _create_alignment(self, d: Dict) -> Optional[Alignment]:
-        if not d: return None
-        return Alignment(
-            horizontal=d.get('horizontal'),
-            vertical=d.get('vertical'),
-            text_rotation=d.get('text_rotation', 0),
-            wrap_text=d.get('wrap_text'),
-            shrink_to_fit=d.get('shrink_to_fit'),
-            indent=d.get('indent', 0)
-        )
+        return _max_row_offset(self.layout_obj.header_rows) + 1
 
     # --- Core Restoration Logic ---
 
@@ -288,18 +86,7 @@ class JsonTemplateStateBuilder:
                 
                 # Style
                 if cell.style:
-                    sd = cell.style.to_dict()
-                    font = self._create_font(sd.get('font'))
-                    fill = self._create_fill(sd.get('fill'))
-                    border = self._create_border(sd.get('border'))
-                    align = self._create_alignment(sd.get('alignment'))
-                    num_fmt = sd.get('number_format', 'General')
-                    
-                    if font: target.font = copy.copy(font)
-                    if fill: target.fill = copy.copy(fill)
-                    if border: target.border = copy.copy(border)
-                    if align: target.alignment = copy.copy(align)
-                    if num_fmt: target.number_format = num_fmt
+                    apply_cell_style(target, cell.style)
                 
                 # Merge
                 if cell.merge:
@@ -311,16 +98,19 @@ class JsonTemplateStateBuilder:
                     
                     if layout_state:
                         # Register in coordinator to track occupied and merged cells
+                        end_row_merge = actual_row + cell.merge.row_span - 1
                         merged = layout_state.merge_cells(
                             start_row=actual_row,
                             start_col_id_or_idx=cell.merge.min_col,
-                            end_row=actual_row + cell.merge.row_span - 1,
+                            end_row=end_row_merge,
                             end_col_id_or_idx=cell.merge.max_col
                         )
                         if not merged:
                             raise RuntimeError(
                                 f"[JsonTemplateStateBuilder] Merge blocked/failed for {merge_range_str} on '{ws.title}'."
                             )
+                        if hasattr(layout_state, "record_restored_cell"):
+                            layout_state.record_restored_cell(end_row_merge, cell.merge.max_col)
                     else:
                         # Fallback to direct merge without coordinator tracking
                         # Check if cells are already merged to prevent ValueError
@@ -340,56 +130,44 @@ class JsonTemplateStateBuilder:
                         ws.merge_cells(merge_range_str)
 
     # --- Public API (thin wrappers) ---
-    
-    def restore_header_only(self, target_worksheet: Worksheet, actual_num_cols: int = None, mode: str = "standard", layout_state: Optional[Any] = None, column_index_mapping: Optional[Dict[int, Optional[int]]] = None):
-        """
-        Restores ONLY the header to a worksheet.
-        
-        Args:
-            target_worksheet: The worksheet to write header content onto.
-            actual_num_cols: Optional column count (kept for API compatibility, not used).
-            mode: Generation mode ('standard', 'daf', 'custom').
-            layout_state: Optional layout state tracking occupied/merged cells.
-            column_index_mapping: Optional template to physical column mapping index.
-        """
+
+    def restore_header_only(
+        self,
+        target_worksheet: Worksheet,
+        mode: str = "standard",
+        layout_state: Optional[Any] = None,
+        column_index_mapping: Optional[Dict[int, Optional[int]]] = None,
+    ):
+        """Restores ONLY the header to a worksheet."""
         logger.debug(f"[JsonTemplateStateBuilder] Restoring Header to '{target_worksheet.title}' (mode={mode})")
-        
+
         rows = self.layout_obj.header_rows
         if column_index_mapping:
             rows = translate_template_rows(rows, column_index_mapping)
-            
+
         self.restore_rows(target_worksheet, rows, start_row=1, mode=mode, layout_state=layout_state)
-        
 
-
-    def restore_footer(self, target_worksheet: Worksheet, footer_start_row: int, actual_num_cols: int = None, mode: str = "standard", layout_state: Optional[Any] = None, column_index_mapping: Optional[Dict[int, Optional[int]]] = None):
-        """
-        Restores the template footer content at a specific starting row.
-        
-        Args:
-            target_worksheet: The worksheet to write footer content onto.
-            footer_start_row: The row number where the footer should begin.
-            actual_num_cols: Optional column count (kept for API compatibility, not used).
-            mode: Generation mode ('standard', 'daf', 'custom').
-            layout_state: Optional layout state tracking occupied/merged cells.
-            column_index_mapping: Optional template to physical column mapping index.
-        """
-        if isinstance(actual_num_cols, str) and mode == "standard":
-            mode = actual_num_cols
-            actual_num_cols = None
-
+    def restore_footer(
+        self,
+        target_worksheet: Worksheet,
+        footer_start_row: int,
+        mode: str = "standard",
+        layout_state: Optional[Any] = None,
+        column_index_mapping: Optional[Dict[int, Optional[int]]] = None,
+    ):
+        """Restores the template footer content at a specific starting row."""
         logger.debug(f"[JsonTemplateStateBuilder] Restoring Footer to '{target_worksheet.title}' at row {footer_start_row} (mode={mode})")
-        
+
         if not self.layout_obj.footer_rows:
             logger.warning(f"[JsonTemplateStateBuilder] Template footer rows is empty for '{target_worksheet.title}'.")
             return
-            
+
         rows = self.layout_obj.footer_rows
         if column_index_mapping:
             rows = translate_template_rows(rows, column_index_mapping)
-        
+
         row_offset = 0
-        orig_start = getattr(self.layout_obj, "original_footer_start_row", None)
+        orig_start = self.layout_obj.original_footer_start_row
         header_end = self.header_end_row
         if orig_start and orig_start > 0 and footer_start_row > 0:
             row_offset = footer_start_row - orig_start
@@ -405,28 +183,12 @@ class JsonTemplateStateBuilder:
             header_end_row=header_end if header_end and header_end > 0 else 0
         )
 
-        if rows:
-            max_offset = max(
-                r.relative_index + max((c.merge.row_span - 1 for c in r.cells if c.merge), default=0)
-                for r in rows
-            )
-            end_row = footer_start_row + max_offset
-            if layout_state:
-                if hasattr(layout_state, "template_footer_range"):
-                    layout_state.template_footer_range = (footer_start_row, end_row)
-                if hasattr(layout_state, "advance_to"):
-                    layout_state.advance_to(end_row + 1)
-                if hasattr(layout_state, "record_restored_cell"):
-                    for row in rows:
-                        r = footer_start_row + row.relative_index
-                        for cell in row.cells:
-                            c = cell.col_index
-                            layout_state.record_restored_cell(r, c)
-                            if cell.merge:
-                                layout_state.record_restored_cell(r + cell.merge.row_span - 1, cell.merge.max_col)
-
-    # Alias for backwards compatibility
-    restore_template_footer = restore_footer
+        if rows and layout_state:
+            end_row = footer_start_row + _max_row_offset(rows)
+            if hasattr(layout_state, "template_footer_range"):
+                layout_state.template_footer_range = (footer_start_row, end_row)
+            if hasattr(layout_state, "advance_to"):
+                layout_state.advance_to(end_row + 1)
 
     # --- Value Resolution ---
 

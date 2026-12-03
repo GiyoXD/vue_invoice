@@ -71,6 +71,9 @@ class _ColumnScanner:
 
     def _is_true_parent(self, cell: Any, colspan: int) -> bool:
         """Determine if a multi-row header cell is a true parent split into children."""
+        if self.data_start_row <= self.header_row + 1:
+            return False
+
         is_full_width_merge = False
         for merged in self.worksheet.merged_cells.ranges:
             tick("scanner._scan_columns", sub="child_merge_scan")
@@ -92,6 +95,46 @@ class _ColumnScanner:
                 child_cells_with_data += 1
                 
         return child_cells_with_data > 1
+
+    def _detect_split_description_children(self, cell: Any, header_text: str) -> Optional[List[ColumnInfo]]:
+        """
+        Detect a single-row 2-column Description header above 2 unmerged data columns:
+        left matches 'L <text>' and right contains 'LEATHER'.
+        Returns [col_desc, col_leather_type] child columns when matched, else None.
+        """
+        data_row = self.header_row + 1
+        col = cell.column
+
+        for merged in self.worksheet.merged_cells.ranges:
+            if merged.min_row <= data_row <= merged.max_row and merged.min_col <= col and merged.max_col >= col + 1:
+                return None
+
+        left_val = get_cell_value(self.worksheet.cell(row=data_row, column=col))
+        right_val = get_cell_value(self.worksheet.cell(row=data_row, column=col + 1))
+        if not left_val or not right_val:
+            return None
+
+        if not re.match(r"^L\s+\S", str(left_val).strip(), re.IGNORECASE):
+            return None
+        if "leather" not in str(right_val).lower():
+            return None
+
+        return [
+            ColumnInfo(
+                id="col_desc",
+                header=header_text,
+                col_index=col,
+                width=get_actual_column_width(self.worksheet, col, 1),
+                format=self._get_column_format(col, "col_desc"),
+            ),
+            ColumnInfo(
+                id="col_leather_type",
+                header="",
+                col_index=col + 1,
+                width=get_actual_column_width(self.worksheet, col + 1, 1),
+                format=self._get_column_format(col + 1, "col_leather_type"),
+            ),
+        ]
 
     def _get_column_format(self, col: int, col_id: str) -> str:
         """Determine and return the formatting for the column."""
@@ -259,6 +302,12 @@ class _ColumnScanner:
         if rowspan == 1 and colspan > 1:
             if self._is_true_parent(cell, colspan):
                 column.children = self.find_child_columns(self.header_row + 1, col, colspan)
+            elif col_id == "col_desc" and colspan == 2 and self.data_start_row == self.header_row + 1:
+                split_children = self._detect_split_description_children(cell, value)
+                if split_children:
+                    column.id = "col_desc_header"
+                    column.show_child_headers = False
+                    column.children = split_children
                 
         return column
 

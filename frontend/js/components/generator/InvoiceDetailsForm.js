@@ -1,5 +1,7 @@
 import { useGeneratorStore } from '../../stores/generatorStore.js';
+import { formatNotices, formatErrors } from '../../utils/noticeFormatter.js';
 import { storeToRefs } from 'pinia';
+import { computed } from 'vue';
 
 export default {
     name: 'InvoiceDetailsForm',
@@ -11,12 +13,30 @@ export default {
             <!-- ASSET WARNING PANEL -->
             <div v-if="assetStatus && !assetStatus.ready" class="asset-warning">
                 <div class="warning-header">
-                    <span class="warning-icon">📦</span>
-                    <h3>Missing Blueprint Configuration</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold">!</span>
+                        <h3>Missing Blueprint Configuration</h3>
+                    </div>
+                    <span class="notice-badge bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+                        Blueprint
+                    </span>
                 </div>
-                <div class="warning-message">{{ assetStatus.message }}</div>
+                <ul v-if="formattedAssetWarnings.length > 0" class="notice-list">
+                    <li v-for="(item, idx) in formattedAssetWarnings" :key="idx" class="notice-item">
+                        <div class="flex items-start gap-2.5">
+                            <span :class="['notice-badge', item.badgeClass]">
+                                {{ item.category }}
+                            </span>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                    <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
                 <div class="warning-details">
-                    <p><strong>Bundled Directory:</strong> <code>{{ assetStatus.bundled_dir }}</code></p>
+                    <p class="m-0"><strong>Bundled Directory:</strong> <code class="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[11px]">{{ assetStatus.bundled_dir }}</code></p>
                 </div>
                 <div class="warning-actions">
                     <button class="btn-create-template" @click="$emit('switch-view', 'extractor')">
@@ -224,18 +244,54 @@ export default {
             <!-- ERROR PANEL FOR GENERATION -->
             <div v-if="generationError" class="error-panel">
                 <div class="error-header">
-                    <span class="error-icon">⚠️</span>
-                    <h3>Generation Failed</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">✕</span>
+                        <h3>Generation Failed</h3>
+                    </div>
+                    <span v-if="generationError.step" class="notice-badge bg-rose-500/20 text-rose-200 border border-rose-400/30">
+                        {{ generationError.step }}
+                    </span>
                 </div>
-                <span v-if="generationError.step" class="error-step">{{ generationError.step }}</span>
-                <div class="error-message" style="white-space: pre-wrap;">{{ generationError.message }}</div>
-                
+                <ul v-if="formattedGenerationErrors.length > 0" class="notice-list">
+                    <li v-for="(item, idx) in formattedGenerationErrors" :key="idx" class="error-item">
+                        <div class="flex items-start gap-2.5">
+                            <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
+                                <span v-if="item.tableTag" class="notice-badge bg-slate-800 text-slate-300 border border-slate-600/80 font-mono">
+                                    {{ item.tableTag }}
+                                </span>
+                                <span :class="['notice-badge', item.badgeClass]">
+                                    {{ item.category }}
+                                </span>
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                    <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                </p>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+
                 <!-- DETAILED ERROR LIST -->
-                <div v-if="generationError.details && generationError.details.length" class="error-details-list mt-4 pt-4 border-t border-red-400-20">
-                    <h4 class="text-sm text-red-400 mb-2 uppercase tracking-wide">Root Causes:</h4>
-                    <ul class="m-0 pl-5 text-sm text-red-300">
-                        <li v-for="(detail, idx) in generationError.details" :key="idx" class="mb-1">
-                            {{ detail }}
+                <div v-if="formattedGenerationDetails.length > 0" class="error-details-list">
+                    <h4 class="text-xs font-semibold text-rose-300 mb-2 uppercase tracking-wide">Root Causes</h4>
+                    <ul class="notice-list">
+                        <li v-for="(item, idx) in formattedGenerationDetails" :key="idx" class="error-item">
+                            <div class="flex items-start gap-2.5">
+                                <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
+                                    <span v-if="item.tableTag" class="notice-badge bg-slate-800 text-slate-300 border border-slate-600/80 font-mono">
+                                        {{ item.tableTag }}
+                                    </span>
+                                    <span :class="['notice-badge', item.badgeClass]">
+                                        {{ item.category }}
+                                    </span>
+                                </div>
+                                <div class="min-w-0 flex-1 space-y-1">
+                                    <p v-for="(segments, lineIdx) in item.lines" :key="lineIdx" class="m-0 text-xs text-slate-200 leading-relaxed break-words">
+                                        <span v-for="(seg, segIdx) in segments" :key="segIdx" :class="seg.cls">{{ seg.text }}</span>
+                                    </p>
+                                </div>
+                            </div>
                         </li>
                     </ul>
                 </div>
@@ -294,9 +350,20 @@ export default {
             isLookingUp
         } = storeToRefs(store);
 
+        const formattedAssetWarnings = computed(() =>
+            assetStatus.value?.message ? formatNotices([assetStatus.value.message]) : []
+        );
+        const formattedGenerationErrors = computed(() =>
+            generationError.value?.message ? formatErrors([generationError.value.message]) : []
+        );
+        const formattedGenerationDetails = computed(() =>
+            generationError.value?.details?.length ? formatErrors(generationError.value.details) : []
+        );
+
         return {
             processingComplete,
             assetStatus,
+            formattedAssetWarnings,
             assetConfigName,
             hasVariants,
             invoiceNo,
@@ -320,6 +387,8 @@ export default {
             isGenerating,
             generationStatus,
             generationError,
+            formattedGenerationErrors,
+            formattedGenerationDetails,
             showGenTraceback,
             isSyncing,
             showConflictConfirm,
