@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
+from core.models.invoice_document import FooterData as InvoiceFooterData
 from .models import InvoiceMode
 from .source_normalizer import normalize_source_to_rows
 
@@ -12,9 +14,9 @@ class TableBinding:
     """
     data: List[Dict[str, Any]] = field(default_factory=list)
     mapping_rules: Dict[str, Any] = field(default_factory=dict)
-    sheet_layout: Optional[Any] = None
+    sheet_layout: Optional[SheetLayoutModel] = None
     static_payload: Dict[str, Any] = field(default_factory=dict)
-    footer_data: Dict[str, Any] = field(default_factory=dict)
+    footer_data: InvoiceFooterData = field(default_factory=InvoiceFooterData)
     mode: InvoiceMode = field(default_factory=InvoiceMode)
     table_key: Optional[str] = None
 
@@ -31,7 +33,6 @@ class TableBinding:
         context_config = context_config or {}
         sheet_layout = None
         if layout_config:
-            from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
             sheet_layout = SheetLayoutModel.model_validate(layout_config.get('sheet_config', {}) or layout_config)
 
         raw_static = (
@@ -40,6 +41,14 @@ class TableBinding:
             {}
         )
 
+        raw_footer = data_config.get("footer_data")
+        if isinstance(raw_footer, InvoiceFooterData):
+            footer_data = raw_footer
+        elif raw_footer:
+            footer_data = InvoiceFooterData.model_validate(raw_footer)
+        else:
+            footer_data = InvoiceFooterData()
+
         resolved_mode = mode or (InvoiceMode.from_dict(context_config) if context_config else InvoiceMode())
 
         return cls(
@@ -47,7 +56,7 @@ class TableBinding:
             mapping_rules=data_config.get('mapping_rules') or {},
             sheet_layout=sheet_layout,
             static_payload=dict(raw_static),
-            footer_data=data_config.get('footer_data') or {},
+            footer_data=footer_data,
             mode=resolved_mode,
             table_key=data_config.get('table_key'),
         )

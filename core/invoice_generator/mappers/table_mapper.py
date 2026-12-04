@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Union, Tuple
 from .models import MappedTableData, MappedTableFooter, InvoiceMode
 from .binding import TableBinding
 from core.models import InvoiceDocument
+from core.models.invoice_document import FooterData as InvoiceFooterData
 from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
 
 logger = logging.getLogger(__name__)
@@ -67,25 +68,28 @@ class TableDataMapper:
         )
 
         leather_summary, weight_summary, pallet_summary_total = extract_summaries(
-            data_source=self.data_source,
             footer_data=self.footer_data,
             table_key=self.table_key
         )
 
-        footer_kwargs = dict(self.footer_data or {})
-        if self.table_key is not None and isinstance(footer_kwargs.get("table_totals"), list):
-            try:
-                idx = int(self.table_key)
-                if 0 <= idx < len(footer_kwargs["table_totals"]):
-                    footer_kwargs["grand_total"] = footer_kwargs["table_totals"][idx]
-            except (ValueError, TypeError):
-                pass
-        footer_kwargs.update({
-            "leather_summary": leather_summary,
-            "weight_summary": weight_summary,
-            "pallet_summary_total": pallet_summary_total,
-        })
-        mapped_footer = MappedTableFooter(**footer_kwargs)
+        active_totals = self.footer_data.grand_total
+        if self.table_key is not None and self.footer_data.table_totals:
+            idx = int(self.table_key)
+            if 0 <= idx < len(self.footer_data.table_totals):
+                active_totals = self.footer_data.table_totals[idx]
+
+        extra_fields = {
+            k: v
+            for k, v in (self.footer_data.model_extra or {}).items()
+            if k not in ("grand_total", "table_totals", "leather_summary", "weight_summary", "pallet_summary_total")
+        }
+        mapped_footer = MappedTableFooter(
+            grand_total=active_totals.model_dump(),
+            leather_summary=leather_summary,
+            weight_summary=weight_summary,
+            pallet_summary_total=pallet_summary_total,
+            **extra_fields,
+        )
 
         return MappedTableData(
             data_rows=data_rows,
@@ -112,36 +116,26 @@ class TableDataMapper:
         return TableDataMapper(binding=binding)
 
 def extract_summaries(
-    data_source: Any = None,
-    footer_data: Optional[Dict[str, Any]] = None,
+    footer_data: InvoiceFooterData,
     table_key: Optional[str] = None
-) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[int]]:
-    """Extract leather_summary, weight_summary, and pallet_summary_total from footer_data."""
-    footer = footer_data or {}
-    add_ons = footer.get('add_ons') or {}
-    leather_summary = footer.get('leather_summary') or add_ons.get('leather_summary_addon')
-    weight_summary = footer.get('weight_summary') or add_ons.get('weight_summary_addon')
-    pallet_summary_total = None
-            
-    grand_total = footer.get('grand_total') or {}
-    if 'col_pallet_count' in grand_total and table_key is None:
-        pallet_summary_total = grand_total.get('col_pallet_count')
-    
-    if pallet_summary_total is None:
-        table_totals = footer.get('table_totals')
-        if table_totals is not None:
-            if not isinstance(table_totals, list):
-                raise TypeError(f"Invalid 'table_totals' type: expected list of dicts, got {type(table_totals).__name__}")
-            idx = 0
-            if table_key is not None:
-                try:
-                    idx = int(table_key)
-                except (ValueError, TypeError):
-                    idx = 0
-            if 0 <= idx < len(table_totals):
-                tbl_footer = table_totals[idx] or {}
-                pallet_summary_total = tbl_footer.get('col_pallet_count')
-            
+) -> Tuple[Optional[Any], Optional[Dict[str, Any]], Optional[int]]:
+    """Extract leather_summary, weight_summary, and pallet_summary_total from typed FooterData."""
+    extra = footer_data.model_extra or {}
+    add_ons = extra.get("add_ons") or {}
+    leather_summary = footer_data.leather_summary or add_ons.get("leather_summary_addon") or None
+    weight_summary = extra.get("weight_summary") or add_ons.get("weight_summary_addon")
+
+    pallet_summary_total: Optional[int] = None
+    if table_key is not None:
+        if footer_data.table_totals:
+            idx = int(table_key)
+            if 0 <= idx < len(footer_data.table_totals):
+                pallet_summary_total = footer_data.table_totals[idx].col_pallet_count
+    elif "grand_total" in footer_data.model_fields_set or not footer_data.table_totals:
+        pallet_summary_total = footer_data.grand_total.col_pallet_count
+    else:
+        pallet_summary_total = footer_data.table_totals[0].col_pallet_count
+
     return leather_summary, weight_summary, pallet_summary_total
 
 

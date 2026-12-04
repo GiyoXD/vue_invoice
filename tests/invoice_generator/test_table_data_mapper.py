@@ -47,35 +47,34 @@ def test_helpers_populate_static_content():
 
 
 def test_helpers_extract_summaries():
-    """Verify that extract_summaries handles various source types and footer data formats."""
-    footer_data = {
-        "leather_summary": "l_sum",
-        "weight_summary": "w_sum",
-        "grand_total": {"col_pallet_count": 4}
-    }
+    """Verify that extract_summaries reads leather, weight, and pallet totals from typed FooterData."""
+    from core.models.invoice_document import FooterData, FooterTotals
+
+    leather_rows = [{"leather_type": "COW", "col_pallet_count": 4}]
+    footer_data = FooterData(
+        leather_summary=leather_rows,
+        weight_summary={"net": 100.0, "gross": 110.0},
+        grand_total=FooterTotals(col_pallet_count=4),
+    )
     l, w, p = extract_summaries(footer_data=footer_data)
-    assert l == "l_sum"
-    assert w == "w_sum"
+    assert l == leather_rows
+    assert w == {"net": 100.0, "gross": 110.0}
     assert p == 4
 
-    # Pre-calculated in footer_data grand_total
-    footer_data = {
-        "grand_total": {
-            "col_pallet_count": 10
-        }
-    }
-    _, _, p = extract_summaries(None, footer_data)
+    footer_grand = FooterData(grand_total=FooterTotals(col_pallet_count=10))
+    _, _, p = extract_summaries(footer_grand)
     assert p == 10
 
-    # Multi-table table_totals list
-    footer_data_multi = {
-        "table_totals": [
-            {"col_pallet_count": 3},
-            {"col_pallet_count": 5}
+    footer_multi = FooterData(
+        table_totals=[
+            FooterTotals(col_pallet_count=3),
+            FooterTotals(col_pallet_count=5),
         ]
-    }
-    _, _, p0 = extract_summaries(None, footer_data_multi)
+    )
+    _, _, p0 = extract_summaries(footer_multi)
+    _, _, p1 = extract_summaries(footer_multi, table_key="1")
     assert p0 == 3
+    assert p1 == 5
 
 
 def test_helpers_format_pallet_counts():

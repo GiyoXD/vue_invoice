@@ -50,7 +50,6 @@ class SheetProcessor:
     def __init__(self, ctx: ProcessorContext):
         self.output_worksheet: Worksheet = ctx.worksheet
         self.sheet_name: str = ctx.sheet_name
-        self.sheet_config: Dict[str, Any] = ctx.sheet_config
         self.invoice_data: InvoiceDocument = ctx.invoice_data
         self.mode: InvoiceMode = ctx.mode
 
@@ -60,11 +59,20 @@ class SheetProcessor:
         )
         self.is_multi_table: bool = self.data_source_type in MULTI_TABLE_SOURCES
 
-        self.sheet_layout: SheetLayoutModel = SheetLayoutModel.model_validate(
-            self.sheet_config.get("layout_config", {})
-        )
+        raw_layout = ctx.sheet_config.get("layout_config", {})
+        raw_data_flow = raw_layout.get("data_flow") if isinstance(raw_layout, dict) else None
+        if not isinstance(raw_data_flow, dict):
+            raise ConfigurationError(
+                f"CRITICAL: 'data_flow' is missing or not a dictionary in layout configuration for sheet '{self.sheet_name}'."
+            )
+        if not isinstance(raw_data_flow.get("mappings"), dict):
+            raise ConfigurationError(
+                f"CRITICAL: 'mappings' is missing or not a dictionary in layout_config.data_flow for sheet '{self.sheet_name}'."
+            )
+
+        self.sheet_layout: SheetLayoutModel = SheetLayoutModel.model_validate(raw_layout)
         self.sheet_styling: SheetStylingModel = SheetStylingModel.model_validate(
-            self.sheet_config.get("styling_config", {})
+            ctx.sheet_config.get("styling_config", {})
         )
 
         if self.mode.DAF_mode and "col_unit_price" in self.sheet_styling.columns:
@@ -153,17 +161,6 @@ class SheetProcessor:
 
     def _build_table(self, table_key: Optional[str] = None) -> TableBuilder:
         """Maps table rows, applies vertical merges, and executes TableBuilder."""
-        raw_layout = self.sheet_config.get("layout_config", {})
-        raw_data_flow = raw_layout.get("data_flow") if isinstance(raw_layout, dict) else None
-        if not isinstance(raw_data_flow, dict):
-            raise ConfigurationError(
-                f"CRITICAL: 'data_flow' is missing or not a dictionary in layout configuration for sheet '{self.sheet_name}'."
-            )
-        if not isinstance(raw_data_flow.get("mappings"), dict):
-            raise ConfigurationError(
-                f"CRITICAL: 'mappings' is missing or not a dictionary in layout_config.data_flow for sheet '{self.sheet_name}'."
-            )
-
         raw_source = slice_table_data(
             select_sheet_data(self.data_source_type, self.invoice_data, self.sheet_name),
             table_key,
@@ -174,7 +171,7 @@ class SheetProcessor:
             mapping_rules=self.sheet_layout.data_flow.to_mapping_dicts(),
             sheet_layout=self.sheet_layout,
             static_payload=dict(self.sheet_layout.static_payload),
-            footer_data=self.invoice_data.footer_data.model_dump(),
+            footer_data=self.invoice_data.footer_data,
             mode=self.mode,
             table_key=table_key,
         )
