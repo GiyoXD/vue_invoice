@@ -16,9 +16,14 @@ from core.invoice_generator.builders.summary import SummaryBuilder
 from core.invoice_generator.builders.table_coordinator import TableCoordinator
 from core.invoice_generator.builders.image_injector import ImageInjector
 from core.invoice_generator.builders.template_restorer import TemplateRestorer
-from core.invoice_generator.mappers import build_summary_payload
+from core.invoice_generator.mappers import TableBinding, TableDataMapper, build_summary_payload
 from core.invoice_generator.mappers.models import InvoiceMode
-from core.invoice_generator.loaders.sheet_provider import SheetDataProvider
+from core.invoice_generator.mappers.source_normalizer import normalize_source_to_rows
+from core.invoice_generator.loaders.data_selector import (
+    resolve_sheet_data_source_type,
+    select_sheet_data,
+    slice_table_data,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +46,7 @@ class SheetProcessor(ABC):
         self.data_source_indicator: str = ctx.config.data_source_indicator
         self.config_loader = ctx.config.config_loader
         self.invoice_data: InvoiceDocument = ctx.data.invoice_data
-        self.args: Any = ctx.data.cli_args
-        self.mode: InvoiceMode = ctx.data.mode or InvoiceMode()
+        self.mode: InvoiceMode = ctx.data.mode
         self.processing_successful: bool = True
 
         # Parse Layout & Styling models once at boundary
@@ -60,25 +64,19 @@ class SheetProcessor(ABC):
                 f"CRITICAL: No 'header_row' found in configuration for sheet '{self.sheet_name}'."
             )
 
-        # Layout state management
-        self.layout_state: SheetLayoutState = SheetLayoutState()
-        self.layout_state.ws = self.output_worksheet
-        _, column_mapping, _, _ = self.sheet_layout.structure.build_column_layout(
+        # Compute column layout once for the sheet
+        self.sheet_layout.apply_column_layout(
             DAF_mode=self.mode.DAF_mode,
             custom_mode=self.mode.custom_mode,
         )
-        self.layout_state.column_mapping = column_mapping
+
+        # Layout state management
+        self.layout_state: SheetLayoutState = SheetLayoutState()
+        self.layout_state.ws = self.output_worksheet
+        self.layout_state.column_mapping = self.sheet_layout.column_mapping
         self.layout_state.advance_to(self.header_row)
 
-        # Sheet data provider & template state
-        self.data_provider: SheetDataProvider = SheetDataProvider(
-            config_loader=self.config_loader,
-            sheet_name=self.sheet_name,
-            worksheet=self.output_worksheet,
-            invoice_data=self.invoice_data,
-            args=self.args,
-            mode=self.mode,
-        )
+        # Template state
         self.template_state_builder: Optional[TemplateRestorer] = self._load_template_state()
         self.layout_builder: Optional[TableCoordinator] = None
 
@@ -89,11 +87,7 @@ class SheetProcessor(ABC):
         layout = self.config_loader.get_template_layout(self.sheet_name)
         if not layout:
             return None
-        try:
-            return TemplateRestorer(layout)
-        except Exception as e:
-            logger.error(f"Failed to load TemplateRestorer for '{self.sheet_name}': {e}")
-            return None
+        return TemplateRestorer(layout)
 
     @abstractmethod
     def process(self) -> bool:
@@ -105,19 +99,44 @@ class SheetProcessor(ABC):
         table_key: Optional[str] = None,
     ) -> Optional[TableCoordinator]:
         """Maps table rows and executes TableCoordinator."""
-        table_mapper = self.data_provider.create_table_mapper(table_key=table_key)
-        resolved_data = table_mapper.map()
+        raw_layout = self.sheet_config.get("layout_config", {})
+        raw_data_flow = raw_layout.get("data_flow") if isinstance(raw_layout, dict) else None
+        if not isinstance(raw_data_flow, dict):
+            raise ConfigurationError(
+                f"CRITICAL: 'data_flow' is missing or not a dictionary in layout configuration for sheet '{self.sheet_name}'."
+            )
+        if not isinstance(raw_data_flow.get("mappings"), dict):
+            raise ConfigurationError(
+                f"CRITICAL: 'mappings' is missing or not a dictionary in layout_config.data_flow for sheet '{self.sheet_name}'."
+            )
 
-        sheet_layout = copy.deepcopy(self.sheet_layout)
-        sheet_layout.structure.header_row = self.layout_state.next_free_row
+        source_type = resolve_sheet_data_source_type(
+            self.sheet_config.get("data_source", "aggregation"),
+            self.mode.invoice_format,
+        )
+        raw_source = slice_table_data(
+            select_sheet_data(source_type, self.invoice_data, self.sheet_name),
+            table_key,
+        )
+
+        binding = TableBinding(
+            data=normalize_source_to_rows(raw_source),
+            mapping_rules=self.sheet_layout.data_flow.to_mapping_dicts(),
+            sheet_layout=self.sheet_layout,
+            static_payload=dict(self.sheet_layout.static_payload),
+            footer_data=self.invoice_data.footer_data.model_dump(),
+            mode=self.mode,
+            table_key=table_key,
+        )
+        resolved_data = TableDataMapper(binding=binding).map()
 
         layout_builder = TableCoordinator(
             worksheet=self.output_worksheet,
             sheet_styling=self.sheet_styling,
-            sheet_layout=sheet_layout,
+            sheet_layout=self.sheet_layout,
             resolved_data=resolved_data,
             sheet_name=self.sheet_name,
-            args=self.args,
+            mode=self.mode,
             layout_state=self.layout_state,
         )
 
@@ -143,12 +162,9 @@ class SheetProcessor(ABC):
 
         self._restore_template_footer(current_row=current_row, last_grid=last_grid)
 
-        try:
-            max_row, col_let = self.layout_state.get_last_cell()
-            injector = ImageInjector(worksheet=self.output_worksheet)
-            injector.inject_images(anchor_cell=f"{col_let}{max_row}")
-        except Exception as e:
-            logger.error(f"Failed to inject images on sheet '{self.sheet_name}': {e}", exc_info=True)
+        max_row, col_let = self.layout_state.get_last_cell()
+        injector = ImageInjector(worksheet=self.output_worksheet)
+        injector.inject_images(anchor_cell=f"{col_let}{max_row}")
 
         return current_row
 
@@ -166,29 +182,24 @@ class SheetProcessor(ABC):
             return fallback_row
 
         logger.info(f"[SheetProcessor] Building page-level summary section for '{self.sheet_name}'")
-        try:
-            payload = build_summary_payload(
-                invoice_data=self.invoice_data,
-                footer_data_model=footer_data,
-            )
+        payload = build_summary_payload(
+            invoice_data=self.invoice_data,
+            footer_data_model=footer_data,
+        )
 
-            summary_builder = SummaryBuilder(
-                grid=grid,
-                summary_config=sheet_layout.summary,
-                payload=payload,
-            )
-            next_row = summary_builder.build()
+        summary_builder = SummaryBuilder(
+            grid=grid,
+            summary_config=sheet_layout.summary,
+            payload=payload,
+        )
+        next_row = summary_builder.build()
 
-            summary_models = [
-                m for m in grid.get_row_models()
-                if getattr(m, "row_idx", grid.start_row_index) >= grid.start_row_index
-            ]
-            self._commit_row_models(summary_models, start_row=grid.start_row_index, next_row=next_row)
-            return next_row
-
-        except Exception as e:
-            logger.error(f"[SheetProcessor] SummaryBuilder failed: {e}", exc_info=True)
-            return fallback_row
+        summary_models = [
+            m for m in grid.get_row_models()
+            if getattr(m, "row_idx", grid.start_row_index) >= grid.start_row_index
+        ]
+        self._commit_row_models(summary_models, start_row=grid.start_row_index, next_row=next_row)
+        return next_row
 
     def _commit_row_models(self, row_models: List[Any], start_row: int, next_row: Optional[int] = None) -> None:
         """Commits generated row models through layout_state."""
@@ -202,16 +213,12 @@ class SheetProcessor(ABC):
         """Restores template header elements from row 1 to header_row - 1."""
         if not self.template_state_builder:
             return
-        _, column_index_mapping, _, _ = self.sheet_layout.structure.build_column_layout(
-            DAF_mode=self.mode.DAF_mode,
-            custom_mode=self.mode.custom_mode,
-        )
         logger.debug(f"--- RESTORING TEMPLATE HEADER --- sheet: '{self.sheet_name}'")
         self.template_state_builder.restore_header_only(
             target_worksheet=self.output_worksheet,
             mode=self.mode.invoice_format,
             layout_state=self.layout_state,
-            column_index_mapping=column_index_mapping,
+            column_index_mapping=self.sheet_layout.column_index_mapping,
         )
         logger.debug("Template header restored successfully")
 

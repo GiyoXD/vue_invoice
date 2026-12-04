@@ -1,6 +1,7 @@
 import pytest
 from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.data import TableDataBuilder
+from core.invoice_generator.mappers import MappedTableData
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_data_table_builder_parent_no_horizontal_merge():
@@ -20,15 +21,15 @@ def test_data_table_builder_parent_no_horizontal_merge():
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
     grid = TableGrid(column_mapping, style_registry, column_colspan=column_colspan)
     
-    resolved_data = {
-        "data_rows": [
+    resolved_data = MappedTableData(
+        data_rows=[
             {
-                1: "Item A",
-                2: 10,   # PCS
-                3: 100.5 # SF
+                "1": "Item A",
+                "2": 10,   # PCS
+                "3": 100.5 # SF
             }
         ]
-    }
+    )
     
     builder = TableDataBuilder(
         grid=grid,
@@ -49,13 +50,13 @@ def test_data_table_builder_vertical_merge_consecutive():
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
     grid = TableGrid(column_mapping, style_registry)
     
-    resolved_data = {
-        "data_rows": [
-            {1: "PO-001", 2: 10, "rowspans": {"col_po": 2}},
-            {1: "PO-001", 2: 15, "rowspans": {"col_po": 0}},
-            {1: "PO-002", 2: 20, "rowspans": {"col_po": 1}}
+    resolved_data = MappedTableData(
+        data_rows=[
+            {"1": "PO-001", "2": 10, "rowspans": {"col_po": 2}},
+            {"1": "PO-001", "2": 15, "rowspans": {"col_po": 0}},
+            {"1": "PO-002", "2": 20, "rowspans": {"col_po": 1}}
         ]
-    }
+    )
     
     builder = TableDataBuilder(
         grid=grid,
@@ -80,12 +81,12 @@ def test_data_table_builder_vertical_merge_skip_int():
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
     grid = TableGrid(column_mapping, style_registry)
     
-    resolved_data = {
-        "data_rows": [
-            {1: "100", "rowspans": {"col_num": 1}},
-            {1: "100", "rowspans": {"col_num": 1}}
+    resolved_data = MappedTableData(
+        data_rows=[
+            {"1": "100", "rowspans": {"col_num": 1}},
+            {"1": "100", "rowspans": {"col_num": 1}}
         ]
-    }
+    )
     
     builder = TableDataBuilder(
         grid=grid,
@@ -144,15 +145,15 @@ def test_data_table_builder_parent_logical_keys_no_overwrite():
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
     grid = TableGrid(column_mapping, style_registry, column_colspan=column_colspan)
     
-    resolved_data = {
-        "data_rows": [
+    resolved_data = MappedTableData(
+        data_rows=[
             {
                 "col_static": "Item A",
                 "col_qty_pcs": 10,
                 "col_qty_sf": 100.5
             }
         ]
-    }
+    )
     
     builder = TableDataBuilder(
         grid=grid,

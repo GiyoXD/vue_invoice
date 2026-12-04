@@ -52,8 +52,8 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
     try:
         from core.logger_config import clear_session_log
         clear_session_log()
-    except Exception:
-        pass
+    except OSError as e:
+        logger.warning(f"Could not clear session log: {e}")
 
     # 1. Load generation inputs & paths
     input_data_path, output_path, template_dir, config_dir = _load_generation_inputs(
@@ -136,15 +136,16 @@ class GeneratorContext:
         
         # Derived
         self.template_xlsx_bytes: Optional[bytes] = None
-        self.mode: Optional[InvoiceMode] = None
+        self.mode: InvoiceMode = self.options.to_invoice_mode(
+            pricing_net_weight=bool(invoice_data.metadata and invoice_data.metadata.pricing_net_weight)
+        )
 
-    # --- Convenience accessors for backward compatibility ---
     @property
-    def daf_mode(self): return self.options.daf_mode
+    def daf_mode(self) -> bool: return self.mode.DAF_mode
     @property
-    def custom_mode(self): return self.options.custom_mode
+    def custom_mode(self) -> bool: return self.mode.custom_mode
     @property
-    def item_merged_mode(self): return self.options.item_merged_mode
+    def item_merged_mode(self) -> bool: return self.mode.item_merged_mode
     @property
     def enable_auto_fit(self): return self.options.enable_auto_fit
     @property
@@ -158,14 +159,8 @@ def _initialize_context(
 ) -> GeneratorContext:
     raw_data = req.overrides.input_data_dict
     if raw_data is None and input_path and input_path.exists():
-        try:
-            with open(input_path, 'r', encoding='utf-8') as f:
-                raw_data = json.load(f)
-        except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in input_path '{input_path}': {e}")
-            raise
-        except Exception as e:
-            logger.warning(f"Could not load input_path JSON: {e}")
+        with open(input_path, 'r', encoding='utf-8') as f:
+            raw_data = json.load(f)
 
     if isinstance(raw_data, InvoiceDocument):
         invoice_data = raw_data
@@ -175,14 +170,6 @@ def _initialize_context(
         invoice_data = InvoiceDocument.model_validate({})
 
     ctx = GeneratorContext(input_path, output_path, invoice_data, req.options)
-    opts = req.options or GenerationOptions()
-    invoice_format = (
-        "daf" if opts.daf_mode else
-        ("custom" if opts.custom_mode else
-        ("item_merged" if opts.item_merged_mode else "standard"))
-    )
-    pricing_basis = "net_weight" if (invoice_data.metadata and invoice_data.metadata.pricing_net_weight) else "sqft"
-    ctx.mode = InvoiceMode(invoice_format=invoice_format, pricing_basis=pricing_basis)
     ctx.template_dir = template_dir
     ctx.config_dir = config_dir
     
@@ -259,19 +246,11 @@ def _prepare_workbooks(ctx: GeneratorContext):
     ctx.output_workbook = None
 
     if template_xlsx_bytes:
-        try:
-            logger.debug("Loading output workbook directly from template xlsx bytes")
-            ctx.output_workbook = openpyxl.load_workbook(BytesIO(template_xlsx_bytes))
-        except Exception as e:
-            logger.warning(f"Failed to load output workbook from template bytes: {e}")
-            ctx.output_workbook = None
+        logger.debug("Loading output workbook directly from template xlsx bytes")
+        ctx.output_workbook = openpyxl.load_workbook(BytesIO(template_xlsx_bytes))
     elif template_path and Path(template_path).exists():
-        try:
-            logger.debug(f"Loading output workbook directly from template path: {template_path}")
-            ctx.output_workbook = openpyxl.load_workbook(template_path)
-        except Exception as e:
-            logger.warning(f"Failed to load output workbook from template path: {e}")
-            ctx.output_workbook = None
+        logger.debug(f"Loading output workbook directly from template path: {template_path}")
+        ctx.output_workbook = openpyxl.load_workbook(template_path)
 
     if ctx.output_workbook is None:
         logger.debug("Initializing clean output workbook (scratch fallback)")
@@ -336,8 +315,6 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
     if not sheets_to_process:
         raise ValueError("No valid sheets found to process.")
 
-    proc_args = ctx.options
-
     for sheet_name in sheets_to_process:
         logger.info(f"Processing sheet '{sheet_name}'")
         try:
@@ -370,8 +347,7 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
             )
             data_ctx = RuntimeDataContext(
                 invoice_data=ctx.invoice_data,
-                cli_args=proc_args,
-                mode=ctx.mode
+                mode=ctx.mode,
             )
             proc_ctx = ProcessorContext(io=io_ctx, config=config_ctx, data=data_ctx)
 

@@ -1,6 +1,7 @@
 import pytest
 from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.data import TableDataBuilder
+from core.invoice_generator.mappers import MappedTableData
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_data_table_builder_error_propagation():
@@ -15,7 +16,7 @@ def test_data_table_builder_error_propagation():
     
     builder = TableDataBuilder(
         grid=grid,
-        resolved_data={"data_rows": [{"col_no": 1}]}
+        resolved_data=MappedTableData(data_rows=[{"col_no": 1}])
     )
     
     with pytest.raises(ValueError, match="Simulated write error"):
@@ -26,16 +27,16 @@ def test_data_table_builder_value_conversions():
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
     grid = TableGrid(column_mapping, style_registry)
     
-    resolved_data = {
-        "data_rows": [
+    resolved_data = MappedTableData(
+        data_rows=[
             {
-                1: "15",
-                2: "25.5",
-                3: "Hello",
-                4: "   "
+                "1": "15",
+                "2": "25.5",
+                "3": "Hello",
+                "4": "   "
             }
         ]
-    }
+    )
     
     builder = TableDataBuilder(grid, resolved_data)
     builder.build()
@@ -52,12 +53,12 @@ def test_data_table_builder_missing_col_no_generation():
     grid = TableGrid(column_mapping, style_registry)
     
     # row_data only defines col_desc
-    resolved_data = {
-        "data_rows": [
-            {2: "Item 1"},
-            {2: "Item 2"}
+    resolved_data = MappedTableData(
+        data_rows=[
+            {"2": "Item 1"},
+            {"2": "Item 2"}
         ]
-    }
+    )
     
     builder = TableDataBuilder(grid, resolved_data)
     builder.build()

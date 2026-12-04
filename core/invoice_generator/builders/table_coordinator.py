@@ -1,14 +1,13 @@
-import copy
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from .table import TableBuilder
 from .table.builder import TableBuilderConfig
-from ..mappers.models import MappedTableData, MappedTableFooter
-from ..models.config.sheet_layout import SheetLayoutModel, StructureConfigModel
+from ..mappers.models import InvoiceMode, MappedTableData
+from ..models.config.sheet_layout import SheetLayoutModel
 from ..models.config.styling import SheetStylingModel
 from ..models.footer import FooterData
 from ..models.sheet_state import SheetLayoutState
@@ -30,7 +29,7 @@ class TableCoordinator:
         sheet_layout: SheetLayoutModel,
         resolved_data: MappedTableData,
         sheet_name: str,
-        args: Any = None,
+        mode: Optional[InvoiceMode] = None,
         layout_state: Optional[SheetLayoutState] = None,
     ):
         self.worksheet = worksheet
@@ -38,7 +37,7 @@ class TableCoordinator:
         self.sheet_layout = sheet_layout
         self.resolved_data = resolved_data
         self.sheet_name = sheet_name
-        self.args = args
+        self.mode = mode or InvoiceMode()
         self.layout_state = layout_state or SheetLayoutState()
 
         # Output states
@@ -47,7 +46,7 @@ class TableCoordinator:
         self.data_end_row: int = -1
         self.footer_data: Optional[FooterData] = None
         self.grid: Any = None
-        self.column_index_mapping: Dict[str, int] = {}
+        self.column_index_mapping: Dict[int, Optional[int]] = {}
 
         logger.debug(f"TableCoordinator initialized for '{self.sheet_name}'")
 
@@ -56,32 +55,23 @@ class TableCoordinator:
         header_row = self.sheet_layout.structure.header_row
         table_header_row = self.layout_state.next_free_row if self.layout_state else header_row
 
-        daf_mode = getattr(self.args, "DAF", False) if self.args else False
-        custom_mode = getattr(self.args, "custom", False) if self.args else False
+        daf_mode = self.mode.DAF_mode
+        custom_mode = self.mode.custom_mode
 
-        # Resolve structure and column mapping
-        structure = StructureConfigModel(
-            header_row=self.sheet_layout.structure.header_row,
-            columns=self.sheet_layout.structure.columns,
-        )
-        active_columns, column_index_mapping, column_mapping, column_colspan = (
-            structure.build_column_layout(DAF_mode=daf_mode, custom_mode=custom_mode)
-        )
-
-        # Configure sheet layout model
-        sheet_layout = copy.deepcopy(self.sheet_layout)
-        sheet_layout.active_columns = active_columns
-        sheet_layout.column_index_mapping = column_index_mapping
-        sheet_layout.column_mapping = column_mapping
-        sheet_layout.column_colspan = column_colspan
+        if self.sheet_layout.active_columns and self.sheet_layout.column_mapping:
+            sheet_layout = self.sheet_layout
+        else:
+            sheet_layout = self.sheet_layout.model_copy(deep=True)
+            sheet_layout.apply_column_layout(DAF_mode=daf_mode, custom_mode=custom_mode)
 
         # Prepare table rows and footer
         resolved_data = self.resolved_data
         resolved_data.data_rows = apply_vertical_merges(resolved_data.data_rows)
 
         # DAF Unit Price formatting
-        sheet_styling = copy.deepcopy(self.sheet_styling)
-        if daf_mode and sheet_styling and hasattr(sheet_styling, "columns") and "col_unit_price" in sheet_styling.columns:
+        sheet_styling = self.sheet_styling
+        if daf_mode and sheet_styling and "col_unit_price" in sheet_styling.columns:
+            sheet_styling = sheet_styling.model_copy(deep=True)
             sheet_styling.columns["col_unit_price"].format = "#,##0.0000000"
 
         # Delegate table rendering to TableBuilder

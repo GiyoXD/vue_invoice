@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import List, Optional
 import traceback
 
 from core.invoice_generator.mappers import MappedTableData
@@ -22,23 +22,11 @@ class TableDataBuilder(TableSectionBuilder):
     def __init__(
         self,
         grid: TableGrid,
-        resolved_data: Union[MappedTableData, Dict[str, Any]],
+        resolved_data: MappedTableData,
         parent_column_ids: Optional[List[str]] = None
     ):
         TableSectionBuilder.__init__(self, grid)
         self.parent_column_ids = parent_column_ids or []
-        if isinstance(resolved_data, dict):
-            # Pre-convert any integer keys in data_rows to strings to satisfy Pydantic key validation
-            raw_rows = resolved_data.get('data_rows', [])
-            if isinstance(raw_rows, list):
-                stringified_rows = []
-                for row in raw_rows:
-                    if isinstance(row, dict):
-                        stringified_rows.append({str(k): v for k, v in row.items()})
-                    else:
-                        stringified_rows.append(row)
-                resolved_data['data_rows'] = stringified_rows
-            resolved_data = MappedTableData.model_validate(resolved_data)
         self.resolved_data = resolved_data
  
         self.col_id_map = grid.column_mapping

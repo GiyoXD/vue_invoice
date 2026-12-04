@@ -42,61 +42,56 @@ class BlueprintLoader:
         self.template_dir = Path(base_template_dir) if base_template_dir else None
         self._repository = repository
 
-    def _load_from_db_row(self, row) -> Optional[LoadedBlueprint]:
-        """Build LoadedBlueprint directly from a DB row without writing temp files."""
-        try:
-            config_data = row.config_json
-            template_json_data = row.template_json
-            xlsx_bytes = row.template_binary.xlsx_blob if row.template_binary else None
-            
-            return LoadedBlueprint(
-                data_path=Path(""),
-                config_path=Path(""),  # Not used for DB blueprints
-                template_path=Path(""),  # Not used for DB blueprints
-                config_data=config_data,
-                template_json_data=template_json_data,
-                template_xlsx_bytes=xlsx_bytes
-            )
-        except Exception as e:
-            logger.error(f"Failed to load DB blueprint for {row.customer_code}_{row.locale}: {e}")
-            return None
-
-    def _try_load_from_db(self, file_stem: str) -> Optional[LoadedBlueprint]:
-        """Database Strategy: Look for blueprint files in the database."""
-        # Extract prefix
-        match = re.match(r'^([a-zA-Z\-_]+)', file_stem)
-        prefix = match.group(1) if match else None
-        if not prefix:
-            return None
-        prefix = prefix.rstrip('_')
-        
-        # Check if the filename explicitly specifies a variant suffix
-        locale = "KH"
-        for suffix in ["_KH", "_VN"]:
-            if suffix in file_stem.upper():
-                locale = suffix.lstrip('_')
-                break
-        
+    def _with_repository(self, query_fn):
+        """Run query_fn against the injected repository or a short-lived DB session."""
         if self._repository:
-            row = self._repository.get_blueprint(prefix, locale)
-            if row:
-                return self._load_from_db_row(row)
-            return None
+            return query_fn(self._repository)
 
         from core.database.db_manager import SessionLocal
         from core.database.repositories import BlueprintRepository
         db = SessionLocal()
         try:
-            repo = BlueprintRepository(db)
-            row = repo.get_blueprint(prefix, locale)
-            if row:
-                return self._load_from_db_row(row)
-        except Exception as e:
-            logger.warning(f"Database resolution failed for stem '{file_stem}': {e}")
+            return query_fn(BlueprintRepository(db))
         finally:
             db.close()
-            
-        return None
+
+    @staticmethod
+    def _extract_prefix_and_locale(file_stem: str) -> tuple[Optional[str], str]:
+        match = re.match(r'^([a-zA-Z\-_]+)', file_stem)
+        prefix = match.group(1).rstrip('_') if match else None
+        locale = "KH"
+        for suffix in ["_KH", "_VN"]:
+            if suffix in file_stem.upper():
+                locale = suffix.lstrip('_')
+                break
+        return prefix, locale
+
+    def _load_from_db_row(self, row) -> Optional[LoadedBlueprint]:
+        """Build LoadedBlueprint directly from a DB row without writing temp files."""
+        config_data = row.config_json
+        template_json_data = row.template_json
+        xlsx_bytes = row.template_binary.xlsx_blob if row.template_binary else None
+
+        return LoadedBlueprint(
+            data_path=Path(""),
+            config_path=Path(""),  # Not used for DB blueprints
+            template_path=Path(""),  # Not used for DB blueprints
+            config_data=config_data,
+            template_json_data=template_json_data,
+            template_xlsx_bytes=xlsx_bytes,
+        )
+
+    def _try_load_from_db(self, file_stem: str) -> Optional[LoadedBlueprint]:
+        """Database Strategy: Look for blueprint files in the database."""
+        prefix, locale = self._extract_prefix_and_locale(file_stem)
+        if not prefix:
+            return None
+
+        def _query(repo) -> Optional[LoadedBlueprint]:
+            row = repo.get_blueprint(prefix, locale)
+            return self._load_from_db_row(row) if row else None
+
+        return self._with_repository(_query)
 
     def load_for_file(self, input_file_path: str) -> Optional[LoadedBlueprint]:
         """
@@ -139,21 +134,14 @@ class BlueprintLoader:
         Returns:
             List of variant dicts, or empty list if no variants found.
         """
-        input_path = Path(input_file_path)
-        stem = input_path.stem
-        
-        match = re.match(r'^([a-zA-Z\-_]+)', stem)
-        prefix = match.group(1) if match else None
-        if prefix:
-            prefix = prefix.rstrip('_')
-            
+        prefix, _ = self._extract_prefix_and_locale(Path(input_file_path).stem)
         if not prefix:
             return []
-            
-        if self._repository:
-            db_rows = self._repository.get_customer_variants(prefix)
+
+        def _query(repo):
+            db_rows = repo.get_customer_variants(prefix)
             variants = []
-            for row in db_rows:
+            for row in db_rows or []:
                 assets = self._load_from_db_row(row)
                 if assets:
                     variants.append({
@@ -162,34 +150,9 @@ class BlueprintLoader:
                         "template_path": assets.template_path,
                         "config_data": assets.config_data,
                         "template_json_data": assets.template_json_data,
-                        "template_xlsx_bytes": assets.template_xlsx_bytes
+                        "template_xlsx_bytes": assets.template_xlsx_bytes,
                     })
             return variants
 
-        from core.database.db_manager import SessionLocal
-        from core.database.repositories import BlueprintRepository
-        db = SessionLocal()
-        try:
-            repo = BlueprintRepository(db)
-            db_rows = repo.get_customer_variants(prefix)
-            if db_rows:
-                variants = []
-                for row in db_rows:
-                    assets = self._load_from_db_row(row)
-                    if assets:
-                        variants.append({
-                            "suffix": f"_{row.locale}",
-                            "config_path": assets.config_path,
-                            "template_path": assets.template_path,
-                            "config_data": assets.config_data,
-                            "template_json_data": assets.template_json_data,
-                            "template_xlsx_bytes": assets.template_xlsx_bytes
-                        })
-                return variants
-        except Exception as e:
-            logger.warning(f"Database load variants failed: {e}")
-        finally:
-            db.close()
-        
-        return []
+        return self._with_repository(_query)
 

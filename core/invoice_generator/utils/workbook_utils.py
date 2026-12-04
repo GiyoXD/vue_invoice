@@ -129,11 +129,7 @@ def inject_unknown_sheets(ctx):
     from io import BytesIO
     template_xlsx_bytes = getattr(ctx, 'template_xlsx_bytes', None)
     if template_xlsx_bytes:
-        try:
-            source_wb = openpyxl.load_workbook(BytesIO(template_xlsx_bytes))
-        except Exception as e:
-            logger.warning(f"[Unknown Sheets] Failed to load in-memory xlsx: {e}")
-            return
+        source_wb = openpyxl.load_workbook(BytesIO(template_xlsx_bytes))
     else:
         # Derive the bundle directory from the config path
         config_path = Path(ctx.paths.get('config', ''))
@@ -157,11 +153,7 @@ def inject_unknown_sheets(ctx):
             source_xlsx_path = xlsx_candidates[0]
         logger.info(f"[Unknown Sheets] Loading source template: {source_xlsx_path.name}")
 
-        try:
-            source_wb = openpyxl.load_workbook(source_xlsx_path)
-        except Exception as e:
-            logger.warning(f"[Unknown Sheets] Failed to load source xlsx: {e}")
-            return
+        source_wb = openpyxl.load_workbook(source_xlsx_path)
 
     # Determine which sheets are "configured" (already in output)
     configured_sheets = set(ctx.output_workbook.sheetnames)
@@ -175,13 +167,10 @@ def inject_unknown_sheets(ctx):
     logger.info(f"[Unknown Sheets] Found {len(unknown_sheets)} unknown sheet(s): {unknown_sheets}")
 
     for sheet_name in unknown_sheets:
-        try:
-            source_ws = source_wb[sheet_name]
-            target_ws = ctx.output_workbook.create_sheet(sheet_name)
-            deep_copy_worksheet(source_ws, target_ws)
-            logger.info(f"  ✅ Injected '{sheet_name}' (state={source_ws.sheet_state})")
-        except Exception as e:
-            logger.warning(f"  ⚠ Failed to inject '{sheet_name}': {e}")
+        source_ws = source_wb[sheet_name]
+        target_ws = ctx.output_workbook.create_sheet(sheet_name)
+        deep_copy_worksheet(source_ws, target_ws)
+        logger.info(f"  ✅ Injected '{sheet_name}' (state={source_ws.sheet_state})")
 
     source_wb.close()
 
@@ -231,16 +220,13 @@ def apply_print_settings(ctx):
             logger.debug(f"Skipping print setup for unconfigured sheet '{sheet}'")
             continue
 
-        try:
-            ws = ctx.output_workbook[sheet]
-            if ws is None:
-                logger.warning(f"Sheet '{sheet}' is in sheetnames but returned None - skipping print setup")
-                continue
+        ws = ctx.output_workbook[sheet]
+        if ws is None:
+            logger.warning(f"Sheet '{sheet}' is in sheetnames but returned None - skipping print setup")
+            continue
 
-            max_col = ctx.config_loader.get_max_columns(sheet)
-            configure_print_area(ws, max_col_override=max_col)
-        except Exception as e:
-            logger.error(f"Print setup failed for '{sheet}': {e}")
+        max_col = ctx.config_loader.get_max_columns(sheet)
+        configure_print_area(ws, max_col_override=max_col)
 
 
 # ---------------------------------------------------------------------------
@@ -413,11 +399,7 @@ def save_and_split_workbook(ctx):
     if getattr(ctx, 'split_sheets', False):
         for filename, fbytes in split_workbook_to_buffers(ctx.output_workbook, ctx.output_path):
             split_path = ctx.output_path.parent / filename
-            try:
-                ensure_file_unlocked(split_path)
-            except Exception as e:
-                logger.error(f"File Lock Error on split file {split_path}: {e}")
-                continue
+            ensure_file_unlocked(split_path)
             split_path.write_bytes(fbytes)
             logger.info(f"Saved split file: {split_path}")
 

@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Dict, List, Optional, Union, Tuple
 
-from .models import MappedTableData, MappedTableFooter, MappingContext, InvoiceMode
+from .models import MappedTableData, MappedTableFooter, InvoiceMode
 from .binding import TableBinding
 from core.models import InvoiceDocument
 from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
@@ -38,14 +38,19 @@ class TableDataMapper:
         self.parent_column_ids = []
         
         if self.sheet_layout:
-            active_columns, column_map, column_id_map, _ = (
-                self.sheet_layout.structure.build_column_layout(
-                    DAF_mode=self.mode.DAF_mode,
-                    custom_mode=self.mode.custom_mode
+            if self.sheet_layout.active_columns and self.sheet_layout.column_mapping:
+                active_columns = self.sheet_layout.active_columns
+                self.column_map = self.sheet_layout.column_index_mapping
+                self.column_id_map = self.sheet_layout.column_mapping
+            else:
+                active_columns, column_map, column_id_map, _ = (
+                    self.sheet_layout.structure.build_column_layout(
+                        DAF_mode=self.mode.DAF_mode,
+                        custom_mode=self.mode.custom_mode,
+                    )
                 )
-            )
-            self.column_id_map = column_id_map
-            self.column_map = column_map
+                self.column_id_map = column_id_map
+                self.column_map = column_map
             self.parent_column_ids = [col.id for col in active_columns if col.children]
     
     def map(self) -> MappedTableData:
@@ -140,64 +145,6 @@ def extract_summaries(
     return leather_summary, weight_summary, pallet_summary_total
 
 
-class TableFooterMapper:
-    """Mapper for resolving footer summaries and formatting display values."""
-    
-    def __init__(
-        self,
-        binding: Optional[TableBinding] = None,
-    ):
-        self.binding = binding or TableBinding()
-        self.data_source = self.binding.data
-        self.footer_data = self.binding.footer_data
-        self.mode = self.binding.mode
-        self.context = MappingContext(
-            data_source=self.data_source,
-            footer_data=self.footer_data,
-            invoice_format=self.mode.invoice_format,
-            pricing_basis=self.mode.pricing_basis
-        )
-
-    def map(self, data_rows: Optional[List[Dict[str, Any]]] = None, num_data_rows: int = 0) -> MappedTableFooter:
-        """Maps summary totals."""
-        leather_summary, weight_summary, pallet_summary_total = extract_summaries(
-            data_source=self.data_source,
-            footer_data=self.footer_data,
-            table_key=self.binding.table_key
-        )
-
-        footer_kwargs = dict(self.footer_data or {})
-        if self.binding.table_key is not None and isinstance(footer_kwargs.get("table_totals"), list):
-            try:
-                idx = int(self.binding.table_key)
-                if 0 <= idx < len(footer_kwargs["table_totals"]):
-                    footer_kwargs["grand_total"] = footer_kwargs["table_totals"][idx]
-            except (ValueError, TypeError):
-                pass
-        footer_kwargs.update({
-            "leather_summary": leather_summary,
-            "weight_summary": weight_summary,
-            "pallet_summary_total": pallet_summary_total,
-        })
-        return MappedTableFooter(**footer_kwargs)
-
-    @staticmethod
-    def create_from_bundles(
-        data_config: Optional[Dict[str, Any]] = None,
-        context_config: Optional[Dict[str, Any]] = None,
-        layout_config: Optional[Dict[str, Any]] = None,
-        mode: Optional[InvoiceMode] = None
-    ) -> 'TableFooterMapper':
-        """Factory method to create TableFooterMapper from bundle configs via TableBinding gate."""
-        binding = TableBinding.from_bundles(
-            data_config=data_config,
-            context_config=context_config,
-            layout_config=layout_config,
-            mode=mode,
-        )
-        return TableFooterMapper(binding=binding)
-
-
 def build_flat_footer_payload(
     raw_dict: Optional[Dict[str, Any]] = None,
     footer_data_model: Optional[Any] = None
@@ -268,7 +215,6 @@ def build_summary_payload(
 __all__ = [
     "TableDataMapperError",
     "TableDataMapper",
-    "TableFooterMapper",
     "extract_summaries",
     "build_flat_footer_payload",
     "build_summary_payload",

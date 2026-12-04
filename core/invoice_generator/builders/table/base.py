@@ -49,7 +49,7 @@ class TableSectionBuilder(ABC):
                     try:
                         if "{" in val_str:
                             val_str = val_str.format(**row_payload)
-                    except Exception as format_err:
+                    except (KeyError, ValueError, IndexError) as format_err:
                         logger.debug(f"Placeholder formatting failed for text '{val_str}': {format_err}")
                         
                     # Skip writing empty pallet count description

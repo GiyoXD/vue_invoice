@@ -5,6 +5,7 @@ from typing import Any, List, Optional, Tuple
 from .base_processor import SheetProcessor
 from ..builders.table import TableFooterBuilder
 from ..builders.table.table_grid import TableGrid
+from ..loaders.data_selector import select_sheet_data
 from ..mappers import build_flat_footer_payload
 from ..models.config.sheet_layout import FooterConfigModel
 from ..utils.worksheet_io import write_models_to_worksheet
@@ -71,8 +72,8 @@ class MultiTableProcessor(SheetProcessor):
         return True
 
     def _map_all_tables(self) -> Tuple[Optional[List[Any]], List[str]]:
-        """Selects all tables data using the processor's data provider."""
-        all_tables_data = self.data_provider.select_data("processed_tables_multi")
+        """Selects all tables data directly from invoice_data."""
+        all_tables_data = select_sheet_data("processed_tables_multi", self.invoice_data, self.sheet_name)
         if not all_tables_data or not isinstance(all_tables_data, list):
             logger.warning(f"'processed_tables_data' not found/valid or is not a list. Skipping '{self.sheet_name}'")
             return None, []
@@ -113,11 +114,7 @@ class MultiTableProcessor(SheetProcessor):
             sum_ranges=all_data_ranges,
         )
 
-        try:
-            footer_builder.build()
-        except Exception as e:
-            logger.error(f"Failed to build grand total footer: {e}", exc_info=True)
-            return current_row
+        footer_builder.build()
 
         next_row = current_row + gt_grid._cursor_row
         row_models = gt_grid.get_row_models()

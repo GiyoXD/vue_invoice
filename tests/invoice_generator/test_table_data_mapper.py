@@ -6,7 +6,6 @@ from core.invoice_generator.mappers import (
     TableDataMapper,
     MappedTableData,
     TableBinding,
-    MappingContext,
     InvoiceMode,
     resolve_static_placeholders,
     populate_static_content,
@@ -95,19 +94,6 @@ def test_helpers_format_pallet_counts():
     assert data_rows[0]["col_pallet_count"] == "1-5"
     assert data_rows[1]["col_pallet_count"] == "1-5"
     assert data_rows[2]["col_pallet_count"] == "2-5"
-
-
-def test_mapping_context():
-    """Verify MappingContext initialization and fields."""
-    from core.invoice_generator.mappers import MappingContext
-
-    context = MappingContext(
-        data_source=[{"col_a": "val1"}],
-        invoice_format="daf",
-    )
-    assert context.DAF_mode is True
-    assert context.custom_mode is False
-    assert context.data_source == [{"col_a": "val1"}]
 
 
 def test_table_binding_single_input_mapping():
@@ -201,7 +187,7 @@ def test_table_data_mapper_properties():
 
 def test_bundle_factories_format_alias():
     """Verify bundle factories handle format='daf' alias."""
-    from core.invoice_generator.mappers import TableBinding, MappingContext
+    from core.invoice_generator.mappers import TableBinding
 
     data_config = {"data_source": []}
 
@@ -213,10 +199,6 @@ def test_bundle_factories_format_alias():
     binding_daf = TableBinding.from_bundles(data_config, {"format": "daf"})
     assert binding_daf.mode.invoice_format == "daf"
     assert binding_daf.mode.DAF_mode is True
-
-    context_daf = MappingContext.from_bundles(data_config, {"format": "daf"})
-    assert context_daf.invoice_format == "daf"
-    assert context_daf.DAF_mode is True
 
 
 def test_binding_resolution_pipeline():
@@ -239,52 +221,6 @@ def test_binding_resolution_pipeline():
     assert resolved.data_rows[0]["col_item"] == "leather_bag"
 
 
-def test_table_footer_mapper_from_binding():
-    """Verify TableFooterMapper initialized with a TableBinding resolves correctly."""
-    from core.invoice_generator.mappers import TableBinding, TableFooterMapper, MappedTableFooter
-
-    data_config = {
-        "data_source": [{"col_item": "leather_bag"}],
-        "footer_data": {
-            "grand_total": {"col_pallet_count": 5}
-        }
-    }
-    context_config = {"invoice_format": "standard"}
-
-    binding = TableBinding.from_bundles(data_config, context_config)
-    footer_mapper = TableFooterMapper(binding=binding)
-    resolved_footer = footer_mapper.map()
-
-    assert isinstance(resolved_footer, MappedTableFooter)
-    assert resolved_footer.pallet_summary_total == 5
-    assert footer_mapper.mode is binding.mode
-    assert footer_mapper.context.invoice_format == "standard"
-    assert footer_mapper.context.pricing_basis == "sqft"
-
-
-def test_table_footer_mapper_create_from_bundles():
-    """Verify TableFooterMapper.create_from_bundles creates mapper with self.mode and resolves properly."""
-    from core.invoice_generator.mappers import TableFooterMapper, MappedTableFooter
-
-    data_config = {
-        "data_source": [{"col_item": "leather_bag"}],
-        "footer_data": {
-            "grand_total": {"col_pallet_count": 3}
-        }
-    }
-    context_config = {"invoice_format": "standard", "pricing_basis": "sqft"}
-
-    footer_mapper = TableFooterMapper.create_from_bundles(data_config, context_config)
-    assert footer_mapper.mode is not None
-    assert footer_mapper.mode.invoice_format == "standard"
-    assert footer_mapper.mode.pricing_basis == "sqft"
-
-    resolved_footer = footer_mapper.map()
-    assert isinstance(resolved_footer, MappedTableFooter)
-    assert resolved_footer.pallet_summary_total == 3
-
-
-
 def test_table_data_mapper_mode_properties():
     """Verify TableDataMapper.mode always reflects the resolved mode."""
     mapper_default = TableDataMapper()
@@ -303,10 +239,6 @@ def test_table_data_mapper_mode_properties():
     binding = TableBinding.from_bundles(data_config, {"format": "daf"})
     mapper_from_binding = TableDataMapper(binding=binding)
     assert mapper_from_binding.mode.invoice_format == "daf"
-
-    context = MappingContext.from_bundles(data_config, {"format": "custom"})
-    mapper_from_context = TableDataMapper(TableBinding(data=context.data_source, mode=InvoiceMode(invoice_format=context.invoice_format, pricing_basis=context.pricing_basis)))
-    assert mapper_from_context.mode.invoice_format == "custom"
 
 
 def test_invoice_mode_from_context_removed():

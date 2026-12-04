@@ -1,12 +1,14 @@
-from .data_selector import select_sheet_data
-from .sheet_input_extractor import SheetInputExtractor
+from .data_selector import (
+    resolve_sheet_data_source_type,
+    select_sheet_data,
+    slice_table_data,
+)
 from .blueprint_loader import LoadedBlueprint, BlueprintLoader
-from .sheet_provider import SheetDataProvider
 
 __all__ = [
+    "resolve_sheet_data_source_type",
     "select_sheet_data",
-    "SheetInputExtractor",
+    "slice_table_data",
     "LoadedBlueprint",
     "BlueprintLoader",
-    "SheetDataProvider",
 ]

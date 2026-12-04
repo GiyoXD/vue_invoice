@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Union
 
 from core.models import InvoiceDocument
+from core.invoice_generator.mappers.models import InvoiceMode
 
 @dataclass
 class GenerationOptions:
@@ -17,17 +18,15 @@ class GenerationOptions:
     explicit_template_json_data: Optional[Dict[str, Any]] = None
     explicit_template_xlsx_bytes: Optional[bytes] = None
 
-    @property
-    def DAF(self) -> bool:
-        return self.daf_mode
-
-    @property
-    def custom(self) -> bool:
-        return self.custom_mode
-
-    @property
-    def item_merged(self) -> bool:
-        return self.item_merged_mode
+    def to_invoice_mode(self, pricing_net_weight: bool = False) -> InvoiceMode:
+        invoice_format = (
+            "daf" if self.daf_mode else
+            "custom" if self.custom_mode else
+            "item_merged" if self.item_merged_mode else
+            "standard"
+        )
+        pricing_basis = "net_weight" if pricing_net_weight else "sqft"
+        return InvoiceMode(invoice_format=invoice_format, pricing_basis=pricing_basis)
 
 @dataclass
 class InvoicePathConfig:

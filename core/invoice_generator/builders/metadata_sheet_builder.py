@@ -65,7 +65,7 @@ class MetadataSheetBuilder:
                 else:
                     # Try YYYY-MM-DD
                     inv_date = datetime.strptime(inv_date, "%Y-%m-%d")
-            except Exception as e:
+            except ValueError as e:
                 logger.warning(f"Failed to parse date string '{inv_date}': {e}")
                 # Fallback: leave as string if parsing fails
 

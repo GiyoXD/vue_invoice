@@ -1,9 +1,43 @@
 import logging
-from collections.abc import Mapping
 from typing import Any, Dict, Optional, Union
 from core.models import InvoiceDocument
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_sheet_data_source_type(
+    raw_source: Union[str, Dict[str, str], None],
+    mode: str,
+) -> str:
+    """Resolve the concrete data source key from sheet processing config and invoice format."""
+    if isinstance(raw_source, dict):
+        return raw_source.get(mode, raw_source.get("standard", "standard"))
+    if raw_source == "aggregation" or raw_source is None:
+        return mode
+    return raw_source
+
+
+def slice_table_data(data_source: Any, table_key: Optional[str]) -> Any:
+    """Select a single table slice from a multi-table list or keyed dict when table_key is set."""
+    if not table_key:
+        return data_source
+
+    if isinstance(data_source, list):
+        try:
+            idx = int(table_key)
+        except ValueError:
+            logger.warning(f"Data selector: Invalid table_key '{table_key}' for list data source.")
+            return data_source
+        if 0 <= idx < len(data_source):
+            return data_source[idx]
+        logger.warning(f"Data selector: table_key '{table_key}' is out of bounds for list data source.")
+        return []
+
+    if isinstance(data_source, dict) and any(str(k).isdigit() for k in data_source.keys()):
+        return data_source.get(str(table_key), {})
+
+    return data_source
+
 
 def select_sheet_data(
     data_source_type: str, 

@@ -81,15 +81,11 @@ class TableBuilder:
 
         # 5. Build Table Header
         if active_columns:
-            try:
-                header_builder = TableHeaderBuilder(
-                    grid=grid,
-                    columns=active_columns
-                )
-                header_builder.build()
-            except Exception as e:
-                logger.error(f"[TableBuilder] TableHeaderBuilder crashed: {e}", exc_info=True)
-                return False
+            header_builder = TableHeaderBuilder(
+                grid=grid,
+                columns=active_columns
+            )
+            header_builder.build()
         else:
             grid.advance_row(2)
 
@@ -97,75 +93,66 @@ class TableBuilder:
         data_physical_start_row = start_row + grid._cursor_row
         
         if self.config.resolved_data and self.config.resolved_data.data_rows:
-            try:
-                # Directly construct FooterData from pre-calculated parser results
-                from ...models.footer import FooterData
-                footer = self.config.resolved_data.footer
-                pallet_count = footer.pallet_summary_total if footer else 0
-                if pallet_count is None:
-                    pallet_count = 0
-                    
-                ws = footer.weight_summary if footer else None
-
-                self.footer_data = FooterData(
-                    footer_row_start_idx=data_physical_start_row + len(self.config.resolved_data.data_rows),
-                    data_start_row=data_physical_start_row,
-                    data_end_row=data_physical_start_row + len(self.config.resolved_data.data_rows) - 1,
-                    total_pallets=int(pallet_count),
-                    leather_summary=footer.leather_summary if footer else None,
-                    weight_summary=ws,
-                    **{
-                        k: v
-                        for k, v in (footer.model_extra or {} if footer else {}).items()
-                        if k not in ("footer_row_start_idx", "data_start_row", "data_end_row", "total_pallets", "leather_summary", "weight_summary")
-                    }
-                )
+            # Directly construct FooterData from pre-calculated parser results
+            from ...models.footer import FooterData
+            footer = self.config.resolved_data.footer
+            pallet_count = footer.pallet_summary_total if footer else 0
+            if pallet_count is None:
+                pallet_count = 0
                 
-                # Calculate absolute boundaries for layout state recording
-                actual_rows_to_process = len(self.config.resolved_data.data_rows)
-                self.data_start_row = data_physical_start_row
-                self.data_end_row = data_physical_start_row + actual_rows_to_process - 1
-                
-                if self.data_start_row > 0 and self.data_end_row >= self.data_start_row:
-                    self.layout_state.record_data_range(self.data_start_row, self.data_end_row)
+            ws = footer.weight_summary if footer else None
 
-                parent_column_ids = [col.id for col in active_columns if col.children]
+            self.footer_data = FooterData(
+                footer_row_start_idx=data_physical_start_row + len(self.config.resolved_data.data_rows),
+                data_start_row=data_physical_start_row,
+                data_end_row=data_physical_start_row + len(self.config.resolved_data.data_rows) - 1,
+                total_pallets=int(pallet_count),
+                leather_summary=footer.leather_summary if footer else None,
+                weight_summary=ws,
+                **{
+                    k: v
+                    for k, v in (footer.model_extra or {} if footer else {}).items()
+                    if k not in ("footer_row_start_idx", "data_start_row", "data_end_row", "total_pallets", "leather_summary", "weight_summary")
+                }
+            )
+            
+            # Calculate absolute boundaries for layout state recording
+            actual_rows_to_process = len(self.config.resolved_data.data_rows)
+            self.data_start_row = data_physical_start_row
+            self.data_end_row = data_physical_start_row + actual_rows_to_process - 1
+            
+            if self.data_start_row > 0 and self.data_end_row >= self.data_start_row:
+                self.layout_state.record_data_range(self.data_start_row, self.data_end_row)
 
-                data_builder = TableDataBuilder(
-                    grid=grid,
-                    resolved_data=self.config.resolved_data,
-                    parent_column_ids=parent_column_ids
-                )
-                data_builder.build()
-                
-            except Exception as e:
-                logger.error(f"[TableBuilder] TableDataBuilder crashed: {e}", exc_info=True)
-                return False
+            parent_column_ids = [col.id for col in active_columns if col.children]
+
+            data_builder = TableDataBuilder(
+                grid=grid,
+                resolved_data=self.config.resolved_data,
+                parent_column_ids=parent_column_ids
+            )
+            data_builder.build()
         else:
             self.data_start_row = 0
             self.data_end_row = 0
 
         # 7. Build Footer
         if self.config.sheet_layout.footer:
-            try:
-                # 7a. Build Decoupled HS Code Row
-                if self.config.sheet_layout.hs_code:
-                    hs_model = self.config.sheet_layout.hs_code
-                    grid.write(0, hs_model.col_id, hs_model.value, context=hs_model.style_context)
-                    if hs_model.colspan > 1:
-                        grid.merge(0, hs_model.col_id, rowspan=1, colspan=hs_model.colspan)
-                    
-                    # Pad other columns in this row to trigger styling
-                    written_idxs = {grid._get_column_index(hs_model.col_id)}
-                    for col_id in grid.column_mapping.keys():
-                        c_idx = grid._get_column_index(col_id)
-                        if c_idx not in written_idxs:
-                            grid.write(0, col_id, None, context=hs_model.style_context)
-                    
-                    grid.advance_row(1)
-            except Exception as e:
-                logger.error(f"[TableBuilder] HS Code Builder crashed: {e}", exc_info=True)
-                return False
+            # 7a. Build Decoupled HS Code Row
+            if self.config.sheet_layout.hs_code:
+                hs_model = self.config.sheet_layout.hs_code
+                grid.write(0, hs_model.col_id, hs_model.value, context=hs_model.style_context)
+                if hs_model.colspan > 1:
+                    grid.merge(0, hs_model.col_id, rowspan=1, colspan=hs_model.colspan)
+                
+                # Pad other columns in this row to trigger styling
+                written_idxs = {grid._get_column_index(hs_model.col_id)}
+                for col_id in grid.column_mapping.keys():
+                    c_idx = grid._get_column_index(col_id)
+                    if c_idx not in written_idxs:
+                        grid.write(0, col_id, None, context=hs_model.style_context)
+                
+                grid.advance_row(1)
 
             # Build flat table footer payload
             footer = self.config.resolved_data.footer if self.config.resolved_data else None
@@ -181,22 +168,14 @@ class TableBuilder:
                         if not payload.get(k):
                             payload[k] = v
 
-
-
-
-
-            try:
-                data_range = [(self.data_start_row, self.data_end_row)] if self.data_start_row > 0 and self.data_end_row >= self.data_start_row else None
-                footer_builder = TableFooterBuilder(
-                    grid=grid,
-                    footer_config=self.config.sheet_layout.footer or FooterConfigModel(),
-                    payload=payload,
-                    sum_ranges=data_range
-                )
-                footer_builder.build()
-            except Exception as e:
-                logger.error(f"[TableBuilder] TableFooterBuilder crashed: {e}", exc_info=True)
-                return False
+            data_range = [(self.data_start_row, self.data_end_row)] if self.data_start_row > 0 and self.data_end_row >= self.data_start_row else None
+            footer_builder = TableFooterBuilder(
+                grid=grid,
+                footer_config=self.config.sheet_layout.footer or FooterConfigModel(),
+                payload=payload,
+                sum_ranges=data_range
+            )
+            footer_builder.build()
 
         # 8. Finalize borders (post-build: stamps borders onto the completed grid)
         from ...styling.border_styler import apply_borders

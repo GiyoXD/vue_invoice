@@ -31,6 +31,9 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from openpyxl.utils import coordinate_to_tuple
+from openpyxl.utils.exceptions import CellCoordinatesException
+
 logger = logging.getLogger(__name__)
 
 
@@ -255,13 +258,11 @@ class TemplateClientProfileParser:
         Row number is parsed from the numeric part of the cell address
         (e.g. ``"B13"`` → row 13).
         """
-        from openpyxl.utils import coordinate_to_tuple  # lightweight, no workbook needed
-
         rows: Dict[int, Dict[str, Any]] = {}
         for addr, val in self._header_content.items():
             try:
                 row_idx, _ = coordinate_to_tuple(addr)
-            except Exception:
+            except (CellCoordinatesException, ValueError):
                 continue
             rows.setdefault(row_idx, {})[addr] = val
         return rows
@@ -276,15 +277,13 @@ class TemplateClientProfileParser:
             ``(raw_cell_value, row_number)`` of the label cell, or
             ``(None, None)`` when not found.
         """
-        from openpyxl.utils import coordinate_to_tuple
-
         for addr, val in self._header_content.items():
             text = self._clean_value(val)
             if self._is_label(text, labels):
                 try:
                     row_idx, _ = coordinate_to_tuple(addr)
                     return val, row_idx
-                except Exception:
+                except (CellCoordinatesException, ValueError):
                     continue
 
         return None, None

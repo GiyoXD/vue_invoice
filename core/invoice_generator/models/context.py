@@ -1,9 +1,10 @@
-from dataclasses import dataclass
-from typing import Dict, Any, Optional, Union
+from dataclasses import dataclass, field
+from typing import Dict, Any, Optional
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from core.models import InvoiceDocument
 from core.invoice_generator.mappers.models import InvoiceMode
+
 
 @dataclass
 class ExcelIOContext:
@@ -13,6 +14,7 @@ class ExcelIOContext:
     template_worksheet: Worksheet
     output_worksheet: Worksheet
 
+
 @dataclass
 class SheetConfigContext:
     """Holds all configuration and routing logic for the sheet."""
@@ -21,12 +23,13 @@ class SheetConfigContext:
     data_source_indicator: str
     config_loader: Optional[Any] = None
 
+
 @dataclass
 class RuntimeDataContext:
-    """Holds the raw input data and runtime arguments."""
+    """Holds the raw input data and resolved generation mode."""
     invoice_data: InvoiceDocument
-    cli_args: Any
-    mode: Optional[InvoiceMode] = None
+    mode: InvoiceMode = field(default_factory=InvoiceMode)
+
 
 @dataclass
 class ProcessorContext:
@@ -34,4 +37,3 @@ class ProcessorContext:
     io: ExcelIOContext
     config: SheetConfigContext
     data: RuntimeDataContext
-

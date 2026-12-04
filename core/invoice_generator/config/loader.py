@@ -26,37 +26,29 @@ class ConfigFileReader:
             Tuple of (config_data, template_data).
         """
         logger.debug(f"Loading configuration from: {config_path}")
-        try:
-            with open(config_path, 'r', encoding='utf-8') as f:
-                config_data = json.load(f)
-            
-            # Load sibling template config for JSON-based reconstruction
-            template_data = None
-            try:
-                stem = config_path.stem
-                parent = config_path.parent
-                
-                if stem.endswith('_config'):
-                    template_name = stem.replace('_config', '_template') + ".json"
-                else:
-                    template_name = f"{stem}_template.json"
-                    
-                template_path = parent / template_name
-                if template_path.exists():
-                    with open(template_path, 'r', encoding='utf-8') as f:
-                        raw_tmpl = json.load(f)
-                        template_data = raw_tmpl.get("template_layout", {})
-                        logger.info(f"Loaded sibling template config from: {template_path}")
-                else:
-                    logger.debug(f"No sibling template JSON found at {template_path}")
-            except Exception as e:
-                logger.warning(f"Failed to load sibling template JSON: {e}")
-                
-            return config_data, template_data
-            
-        except Exception as e:
-            logger.error(f"Error loading configuration file {config_path}: {e}")
-            raise
+        with open(config_path, 'r', encoding='utf-8') as f:
+            config_data = json.load(f)
+
+        # Load sibling template config for JSON-based reconstruction
+        template_data = None
+        stem = config_path.stem
+        parent = config_path.parent
+
+        if stem.endswith('_config'):
+            template_name = stem.replace('_config', '_template') + ".json"
+        else:
+            template_name = f"{stem}_template.json"
+
+        template_path = parent / template_name
+        if template_path.exists():
+            with open(template_path, 'r', encoding='utf-8') as f:
+                raw_tmpl = json.load(f)
+                template_data = raw_tmpl.get("template_layout", {})
+                logger.info(f"Loaded sibling template config from: {template_path}")
+        else:
+            logger.debug(f"No sibling template JSON found at {template_path}")
+
+        return config_data, template_data
 
 
 def load_config(config_path: Path) -> "ConfigStore":

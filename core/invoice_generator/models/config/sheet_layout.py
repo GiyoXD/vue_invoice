@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Dict, List, Optional, Any, Union
 
 class ColumnDef(BaseModel):
@@ -74,13 +74,24 @@ class StructureConfigModel(BaseModel):
         return active_columns, column_index_mapping, col_id_mapping, col_colspan
 
 class MappingRuleModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     column: Optional[str] = None
+    fallback: Optional[Union[str, int, float]] = None
+    formula: Optional[Union[str, Dict[str, Any]]] = None
+    static_value: Optional[Any] = None
     fallback_on_none: Optional[str] = None
     fallback_on_DAF: Optional[str] = None
     source_value: Optional[str] = None
 
 class DataFlowConfigModel(BaseModel):
     mappings: Dict[str, MappingRuleModel] = Field(default_factory=dict)
+
+    def to_mapping_dicts(self) -> Dict[str, Dict[str, Any]]:
+        return {
+            key: rule.model_dump(exclude_none=True)
+            for key, rule in self.mappings.items()
+        }
 
 class StaticContentConfigModel(BaseModel):
     static_payload: Dict[str, Any] = Field(default_factory=dict)
@@ -109,3 +120,13 @@ class SheetLayoutModel(BaseModel):
     column_mapping: Dict[str, int] = Field(default_factory=dict)
     column_colspan: Dict[str, int] = Field(default_factory=dict)
     column_index_mapping: Dict[int, Optional[int]] = Field(default_factory=dict)
+
+    def apply_column_layout(self, DAF_mode: bool = False, custom_mode: bool = False) -> None:
+        """Compute and attach active columns and column mappings for the given mode."""
+        active_columns, column_index_mapping, column_mapping, column_colspan = (
+            self.structure.build_column_layout(DAF_mode=DAF_mode, custom_mode=custom_mode)
+        )
+        self.active_columns = active_columns
+        self.column_index_mapping = column_index_mapping
+        self.column_mapping = column_mapping
+        self.column_colspan = column_colspan

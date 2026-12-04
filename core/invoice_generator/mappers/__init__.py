@@ -1,7 +1,6 @@
 from .table_mapper import (
     TableDataMapper,
     TableDataMapperError,
-    TableFooterMapper,
     extract_summaries,
     build_summary_payload,
     build_flat_footer_payload
@@ -10,7 +9,6 @@ from .binding import TableBinding
 from .models import (
     MappedTableData,
     MappedTableFooter,
-    MappingContext,
     InvoiceMode,
     VALID_INVOICE_FORMATS,
 )
@@ -27,12 +25,10 @@ from .transforms import (
 __all__ = [
     "TableDataMapper",
     "TableDataMapperError",
-    "TableFooterMapper",
     "build_summary_payload",
     "build_flat_footer_payload",
     "MappedTableData",
     "MappedTableFooter",
-    "MappingContext",
     "TableBinding",
     "InvoiceMode",
     "VALID_INVOICE_FORMATS",

@@ -1,6 +1,5 @@
 from pydantic import BaseModel, Field
 from typing import Dict, Optional, Any, List
-from core.invoice_generator.styling.models import StylingConfigModel
 
 class BorderExceptionsModel(BaseModel):
     default_border: str = "full_grid"

@@ -83,16 +83,13 @@ class ConfigStore:
         you MUST restart the dev server (.\start_dev.ps1) or call
         ConfigStore._get_master_defaults.cache_clear() for changes to take effect.
         """
-        try:
-            from core.system_config import sys_config
-            import json
-            master_path = sys_config.master_config_path
-            if master_path.exists():
-                with open(master_path, 'r', encoding='utf-8') as f:
-                    master_data = json.load(f)
-                    return master_data.get('layout_bundle', {}).get('defaults', {})
-        except Exception as e:
-            logger.warning(f"Could not load master_config.json defaults: {e}")
+        from core.system_config import sys_config
+        import json
+        master_path = sys_config.master_config_path
+        if master_path.exists():
+            with open(master_path, 'r', encoding='utf-8') as f:
+                master_data = json.load(f)
+                return master_data.get('layout_bundle', {}).get('defaults', {})
         return {}
 
     def get_layout_config(self, sheet_name: str) -> Dict[str, Any]:

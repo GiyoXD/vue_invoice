@@ -164,13 +164,12 @@ def test_get_active_columns_daf_mode_filtering():
 
 def test_layout_builder_daf_unit_price_format():
     from core.invoice_generator.builders.table_coordinator import TableCoordinator
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
+    from core.invoice_generator.mappers.models import InvoiceMode
 
     wb = Workbook()
     ws = wb.active
 
-    args = SimpleNamespace(DAF=True, custom=False)
+    mode = InvoiceMode(invoice_format="daf")
     sheet_layout = SheetLayoutModel.model_validate({
         "structure": {
             "header_row": 1,
@@ -194,7 +193,7 @@ def test_layout_builder_daf_unit_price_format():
         sheet_layout=sheet_layout,
         resolved_data=resolved_data,
         sheet_name="Invoice",
-        args=args,
+        mode=mode,
     )
 
     # Execute layout build

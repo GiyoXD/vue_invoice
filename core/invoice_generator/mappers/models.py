@@ -1,5 +1,5 @@
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Union
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -16,54 +16,6 @@ class MappedTableData(BaseModel):
     data_rows: List[Dict[str, Any]] = Field(default_factory=list)
     num_data_rows: int = 0
     footer: Optional[MappedTableFooter] = None
-
-
-@dataclass
-class MappingContext:
-    """Immutable context holding execution flags, configuration, and data sources for mappers."""
-    data_source: Union[Dict[str, Any], List[Any], None] = None
-    mapping_rules: Dict[str, Any] = field(default_factory=dict)
-    sheet_layout: Optional[Any] = None
-    invoice_format: str = "standard"
-    pricing_basis: str = "sqft"
-    static_payload: Dict[str, Any] = field(default_factory=dict)
-    footer_data: Dict[str, Any] = field(default_factory=dict)
-
-    @property
-    def DAF_mode(self) -> bool:
-        return self.invoice_format == "daf"
-
-    @property
-    def custom_mode(self) -> bool:
-        return self.invoice_format == "custom"
-
-    @property
-    def item_merged_mode(self) -> bool:
-        return self.invoice_format == "item_merged"
-
-    @property
-    def pricing_net_weight(self) -> bool:
-        return self.pricing_basis == "net_weight"
-
-    @classmethod
-    def from_bundles(
-        cls,
-        data_config: Dict[str, Any],
-        context_config: Dict[str, Any],
-        layout_config: Optional[Dict[str, Any]] = None
-    ) -> "MappingContext":
-        """Constructs MappingContext from config bundles via TableBinding gate."""
-        from .binding import TableBinding
-        b = TableBinding.from_bundles(data_config, context_config, layout_config)
-        return cls(
-            data_source=b.data,
-            mapping_rules=b.mapping_rules,
-            sheet_layout=b.sheet_layout,
-            static_payload=b.static_payload,
-            footer_data=b.footer_data,
-            invoice_format=b.mode.invoice_format,
-            pricing_basis=b.mode.pricing_basis,
-        )
 
 
 VALID_INVOICE_FORMATS = frozenset({"standard", "custom", "daf", "item_merged"})
@@ -135,7 +87,6 @@ class InvoiceMode:
 
 __all__ = [
     "InvoiceMode",
-    "MappingContext",
     "MappedTableData",
     "MappedTableFooter",
     "VALID_INVOICE_FORMATS",
