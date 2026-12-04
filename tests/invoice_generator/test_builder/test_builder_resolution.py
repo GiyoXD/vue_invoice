@@ -162,46 +162,50 @@ def test_get_active_columns_daf_mode_filtering():
     assert column_mapping["col_c"] == 2
 
 
-def test_layout_builder_daf_unit_price_format():
-    from core.invoice_generator.builders.table_coordinator import TableCoordinator
+def test_sheet_processor_daf_unit_price_format():
     from core.invoice_generator.mappers.models import InvoiceMode
+    from core.invoice_generator.models.context import ProcessorContext
+    from core.invoice_generator.processors import SheetProcessor
+    from core.models import InvoiceDocument
 
     wb = Workbook()
     ws = wb.active
 
     mode = InvoiceMode(invoice_format="daf")
-    sheet_layout = SheetLayoutModel.model_validate({
-        "structure": {
-            "header_row": 1,
-            "columns": [
-                {"id": "col_unit_price", "colspan": 1},
-                {"id": "col_amount", "colspan": 1}
-            ]
-        }
-    })
-    sheet_styling = SheetStylingModel.model_validate({
-        "columns": {
-            "col_unit_price": {"format": "#,##0.00"},
-            "col_amount": {"format": "#,##0.00"}
-        }
-    })
-    resolved_data = MappedTableData()
+    sheet_config = {
+        "layout_config": {
+            "structure": {
+                "header_row": 1,
+                "columns": [
+                    {"id": "col_unit_price", "colspan": 1},
+                    {"id": "col_amount", "colspan": 1},
+                ],
+            },
+            "data_flow": {"mappings": {}},
+        },
+        "styling_config": {
+            "columns": {
+                "col_unit_price": {"format": "#,##0.00"},
+                "col_amount": {"format": "#,##0.00"},
+            }
+        },
+    }
 
-    builder = TableCoordinator(
-        worksheet=ws,
-        sheet_styling=sheet_styling,
-        sheet_layout=sheet_layout,
-        resolved_data=resolved_data,
-        sheet_name="Invoice",
-        mode=mode,
+    processor = SheetProcessor(
+        ProcessorContext(
+            worksheet=ws,
+            sheet_name="Invoice",
+            sheet_config=sheet_config,
+            data_source_type="aggregation",
+            invoice_data=InvoiceDocument(),
+            mode=mode,
+        )
     )
 
-    # Execute layout build
-    builder.build()
+    table_builder = processor._build_table()
 
-    # Inspect style_registry on generated grid
-    unit_price_style = builder.grid.style_registry.get_style("col_unit_price")
-    amount_style = builder.grid.style_registry.get_style("col_amount")
+    unit_price_style = table_builder.grid.style_registry.get_style("col_unit_price")
+    amount_style = table_builder.grid.style_registry.get_style("col_amount")
 
     assert unit_price_style["format"] == "#,##0.0000000"
     assert amount_style["format"] == "#,##0.00"

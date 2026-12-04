@@ -4,6 +4,13 @@ from core.models import InvoiceDocument
 
 logger = logging.getLogger(__name__)
 
+MULTI_TABLE_SOURCES = frozenset({
+    "detail_tables",
+    "processed_tables_multi",
+    "processed_tables",
+    "detail_packing_list",
+})
+
 
 def resolve_sheet_data_source_type(
     raw_source: Union[str, Dict[str, str], None],
@@ -54,10 +61,11 @@ def select_sheet_data(
     if not invoice_data:
         return {}
 
+    if data_source_type in MULTI_TABLE_SOURCES:
+        return invoice_data.detail_tables
+
     st = invoice_data.aggregations
     match data_source_type:
-        case 'detail_tables' | 'processed_tables_multi' | 'processed_tables' | 'detail_packing_list':
-            return invoice_data.detail_tables
         case 'summary_packing_list' | 'manifest_by_pallet_per_po' | 'per_po':
             return st.manifest_by_pallet_per_po
         case 'daf' | 'aggregation_DAF' | 'aggregation_daf':

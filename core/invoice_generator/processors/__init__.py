@@ -1,1 +1,3 @@
-# This file makes the 'processors' directory a Python package.
+from .sheet_processor import SheetProcessor
+
+__all__ = ["SheetProcessor"]

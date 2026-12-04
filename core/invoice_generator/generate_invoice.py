@@ -14,11 +14,8 @@ from core.models import InvoiceDocument
 from core.invoice_generator.mappers.models import InvoiceMode
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
 from core.invoice_generator.builders.metadata_sheet_builder import MetadataSheetBuilder
-from core.invoice_generator.processors.single_table_processor import SingleTableProcessor
-from core.invoice_generator.processors.multi_table_processor import MultiTableProcessor
-from core.invoice_generator.models.context import (
-    ProcessorContext, ExcelIOContext, SheetConfigContext, RuntimeDataContext
-)
+from core.invoice_generator.processors import SheetProcessor
+from core.invoice_generator.models.context import ProcessorContext
 from core.invoice_generator.models.request import (
     GenerationOptions, InvoicePathConfig, ExplicitOverrides, InvoiceGenerationRequest
 )
@@ -131,7 +128,6 @@ class GeneratorContext:
         
         # Config & Resources
         self.config_loader: Optional[ConfigStore] = None
-        self.template_workbook: Optional[openpyxl.Workbook] = None
         self.output_workbook: Optional[openpyxl.Workbook] = None
         
         # Derived
@@ -281,13 +277,6 @@ def _prepare_workbooks(ctx: GeneratorContext):
     if ctx.output_workbook.worksheets:
         ctx.output_workbook.active = 0
     logger.debug(f"Reordered sheet tabs: {[ws.title for ws in ctx.output_workbook.worksheets]}")
-        
-    # WARNING: template_workbook is aliased to output_workbook (same object).
-    # No processor currently reads from template_workbook, so this is safe.
-    # Do NOT read from template_workbook expecting pristine/unmutated template data.
-    ctx.template_workbook = ctx.output_workbook
-
-
 
     # Deep Sheet Injection
     try:
@@ -318,61 +307,36 @@ def _process_sheets(ctx: GeneratorContext, session: GenerationSession):
     for sheet_name in sheets_to_process:
         logger.info(f"Processing sheet '{sheet_name}'")
         try:
-            tmpl_ws = ctx.template_workbook[sheet_name]
             out_ws = ctx.output_workbook[sheet_name]
             sheet_conf = ctx.config_loader.get_sheet_config(sheet_name)
-            
+
             # Resolve active mode for config-driven source routing
             mode = ctx.mode.invoice_format
-
-
-
-
             ds_type = ctx.config_loader.get_data_source_type(sheet_name, mode=mode)
-            
+
             if not ds_type:
                 continue
 
-            io_ctx = ExcelIOContext(
-                template_workbook=ctx.template_workbook,
-                output_workbook=ctx.output_workbook,
-                template_worksheet=tmpl_ws,
-                output_worksheet=out_ws
-            )
-            config_ctx = SheetConfigContext(
+            proc_ctx = ProcessorContext(
+                worksheet=out_ws,
                 sheet_name=sheet_name,
                 sheet_config=sheet_conf,
-                data_source_indicator=ds_type,
-                config_loader=ctx.config_loader
-            )
-            data_ctx = RuntimeDataContext(
+                data_source_type=ds_type,
                 invoice_data=ctx.invoice_data,
                 mode=ctx.mode,
+                template_layout=ctx.config_loader.get_template_layout(sheet_name),
             )
-            proc_ctx = ProcessorContext(io=io_ctx, config=config_ctx, data=data_ctx)
 
-            processor = _get_processor(ds_type, proc_ctx)
+            processor = SheetProcessor(proc_ctx)
 
-            if processor and processor.process():
-                 session.log_success(sheet_name)
+            if processor.process():
+                session.log_success(sheet_name)
             else:
-                 raise RuntimeError(f"Processor failed for sheet '{sheet_name}'")
+                raise RuntimeError(f"Processor failed for sheet '{sheet_name}'")
 
         except Exception as e:
             session.log_failure(sheet_name, error=e)
             raise e
-
-
-def _get_processor(ds_type: str, ctx: ProcessorContext):
-    """Factory method for processors."""
-    if ds_type in ["detail_tables", "processed_tables_multi", "processed_tables", "detail_packing_list"]:
-        return MultiTableProcessor(ctx)
-    elif "aggregation" in ds_type or ds_type in ["DAF_aggregation", "summary_packing_list"]:
-        # Fallback to aggregation for unknown/custom types that have 'aggregation' in the name
-        return SingleTableProcessor(ctx)
-    else:
-        logger.warning(f"Unknown data source type '{ds_type}', falling back to SingleTableProcessor")
-        return SingleTableProcessor(ctx)
 
 
 def _load_generation_inputs(
