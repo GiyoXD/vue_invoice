@@ -244,13 +244,14 @@ def test_resolver_with_mock_repository():
     assert variants[0]["config_data"]["_meta"]["customer"] == "MOCKCUST_KH"
 
 
-def test_get_global_mapping_config_reassembly(db):
+def test_get_global_mapping_config_reassembly(db, global_mappings_data):
     from core.database.db_manager import (
         GlobalMapColumn, GlobalMapColumnKeyword, GlobalMapSheet,
-        get_global_mapping_config
+        get_global_mapping_config, save_global_mapping_config
     )
     
-    # 1. Assert SQLite tables are populated (due to automatic seeding in the db fixture)
+    # 1. Seed mapping tables explicitly (db fixture starts empty)
+    save_global_mapping_config(global_mappings_data, db)
     assert db.query(GlobalMapColumn).count() > 0
     assert db.query(GlobalMapColumnKeyword).count() > 0
     assert db.query(GlobalMapSheet).count() > 0
