@@ -66,6 +66,8 @@ TARGET_HEADERS_MAP: Dict[str, List[str]] = {}
 _mappings_loaded: bool = False
 
 # --- Header Validation Configuration ---
+_PALLET_ID_PATTERN = r'^0[12]T\d{7,9}(-\d{2})?$'
+
 EXPECTED_HEADER_PATTERNS = {
     'col_production_order_no': [
         r'^(25|26|27)\d{5}-\d{2}$',
@@ -77,9 +79,9 @@ EXPECTED_HEADER_PATTERNS = {
     'col_pallet_count': [
         r'^1$'
     ],
-    # Pallet ID format: 2 digits + 1 letter + 8 digits (e.g. 01T26052605)
+    # Pallet ID format: 01T/02T + 7-9 digits, optional -NN suffix (e.g. 01T26052605, 01T2611104, 01T26052605-01)
     'col_pallet_id': [
-        r'^\d{2}[A-Z]\d{8}$'
+        _PALLET_ID_PATTERN,
     ],
     'col_remarks': [r'^\D+$'],  # Non-numeric characters only
 }
@@ -101,10 +103,10 @@ HEADERLESS_COLUMN_PATTERNS = {
     'col_production_order_no': [
         r'^(25|26|27)\d{5}-\d{2}$',
     ],
-    # Pallet ID: auto-detect by data pattern (e.g. 01T26052605, 02T26052306)
+    # Pallet ID: auto-detect by data pattern (e.g. 01T26052605, 01T2611104, 02T26052306)
     # Works even without header text, just like CBM.
     'col_pallet_id': [
-        r'^\d{2}[A-Z]\d{8}$',
+        _PALLET_ID_PATTERN,
     ],
     'col_amount': [
         r'^\d{2,}(,\d{3})*\.\d{2}$',

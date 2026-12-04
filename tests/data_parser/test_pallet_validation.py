@@ -348,6 +348,30 @@ class TestPalletBugFixesAndEdgeCases(unittest.TestCase):
         self.assertEqual(_score_cell("col_pallet_count", 0, 1, 1), 0)
         self.assertEqual(_score_cell("col_pallet_count", 1, 1, 1), 25)
 
+    def test_col_pallet_id_pattern_matching(self):
+        from core.data_parser.sheet_parser import _score_cell
+
+        for valid_id in (
+            "01T2611104",
+            "01t26052605",
+            "02T26031402",
+            "01T260526051",
+            "01T26052605-01",
+            "01T2611104-02",
+        ):
+            with self.subTest(valid_id=valid_id):
+                self.assertEqual(_score_cell("col_pallet_id", valid_id, 1, 1), 15)
+
+        for invalid_id in (
+            "PT2FL94",
+            "03T26052605",
+            "01T261110",
+            "01T26052605-1",
+            "XPDY-FT-670",
+        ):
+            with self.subTest(invalid_id=invalid_id):
+                self.assertIsNone(_score_cell("col_pallet_id", invalid_id, 1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
