@@ -487,6 +487,8 @@ export const useGeneratorStore = defineStore('generator', () => {
             } else {
                 uploadError.value = {
                     message: data.error || 'Upload failed',
+                    errors: Array.isArray(data.errors) ? data.errors : null,
+                    bypassable: Array.isArray(data.bypassable) ? data.bypassable : [],
                     step: data.step || null,
                     traceback: data.traceback || null
                 };
@@ -544,6 +546,8 @@ export const useGeneratorStore = defineStore('generator', () => {
             } else {
                 uploadError.value = {
                     message: data.error || 'Processing failed',
+                    errors: Array.isArray(data.errors) ? data.errors : null,
+                    bypassable: Array.isArray(data.bypassable) ? data.bypassable : [],
                     step: data.step || null,
                     traceback: data.traceback || null
                 };
@@ -584,6 +588,17 @@ export const useGeneratorStore = defineStore('generator', () => {
 
     const ignoreCbmAndRetry = () => {
         ignoreCbmError.value = true;
+        reloadCurrentFile();
+    };
+
+    const ignoreAllAndRetry = () => {
+        const kinds = uploadError.value?.bypassable || [];
+        if (kinds.includes('tare')) {
+            ignoreTareError.value = true;
+        }
+        if (kinds.includes('cbm')) {
+            ignoreCbmError.value = true;
+        }
         reloadCurrentFile();
     };
 
@@ -935,6 +950,7 @@ export const useGeneratorStore = defineStore('generator', () => {
         retryUpload,
         ignoreTareAndRetry,
         ignoreCbmAndRetry,
+        ignoreAllAndRetry,
         generateInvoice,
         retryGeneration,
         copyError,

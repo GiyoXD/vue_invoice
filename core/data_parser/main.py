@@ -116,30 +116,47 @@ def _process_table(
         if parser_mode == "summary":
             result_rows = [r.to_invoice_row() for r in data_normalized]
         else:
-            validate_data(
-                data_normalized,
-                table_id_str,
-                column_mapping,
-                monitor=monitor,
-                phase='integrity',
-                ignore_tare_warning=ignore_tare_warning,
-                parser_mode=parser_mode,
-            )
+            deferred_errors: List[DataValidationError] = []
+            try:
+                validate_data(
+                    data_normalized,
+                    table_id_str,
+                    column_mapping,
+                    monitor=monitor,
+                    phase='integrity',
+                    ignore_tare_warning=ignore_tare_warning,
+                    parser_mode=parser_mode,
+                )
+            except DataValidationError as ve:
+                if not ve.bypassable_kinds:
+                    raise
+                deferred_errors.append(ve)
+
             data_after_distribution = data_processor.distribute_values(
                 data_normalized,
                 cfg.COLUMNS_TO_DISTRIBUTE,
                 cfg.DISTRIBUTION_BASIS_COLUMN,
                 decimals_map=customer_decimals,
             )
-            validate_data(
-                data_after_distribution,
-                table_id_str,
-                column_mapping,
-                monitor=monitor,
-                phase='cbm_proportion',
-                ignore_cbm_warning=ignore_cbm_warning,
-                parser_mode=parser_mode,
-            )
+
+            try:
+                validate_data(
+                    data_after_distribution,
+                    table_id_str,
+                    column_mapping,
+                    monitor=monitor,
+                    phase='cbm_proportion',
+                    ignore_cbm_warning=ignore_cbm_warning,
+                    parser_mode=parser_mode,
+                )
+            except DataValidationError as ve:
+                if not ve.bypassable_kinds:
+                    raise
+                deferred_errors.append(ve)
+
+            if deferred_errors:
+                raise DataValidationError.combine(deferred_errors)
+
             result_rows = [r.to_invoice_row() for r in data_after_distribution]
 
         monitor.log_process_item(table_id_str, status="success")
@@ -195,19 +212,27 @@ def main(
             )
 
             logger.debug(f"--- Starting Data Processing Loop for {len(all_tables_data)} Extracted Table(s) ---")
+            deferred_table_errors: List[DataValidationError] = []
             for table_index, current_table_data in enumerate(all_tables_data):
-                processed_tables.append(
-                    _process_table(
-                        current_table_data=current_table_data,
-                        table_id_str=f"Table {table_index + 1}",
-                        column_mapping=column_mapping,
-                        customer_decimals=customer_decimals,
-                        monitor=monitor,
-                        parser_mode=parser_mode,
-                        ignore_tare_warning=ignore_tare_warning,
-                        ignore_cbm_warning=ignore_cbm_warning,
+                try:
+                    processed_tables.append(
+                        _process_table(
+                            current_table_data=current_table_data,
+                            table_id_str=f"Table {table_index + 1}",
+                            column_mapping=column_mapping,
+                            customer_decimals=customer_decimals,
+                            monitor=monitor,
+                            parser_mode=parser_mode,
+                            ignore_tare_warning=ignore_tare_warning,
+                            ignore_cbm_warning=ignore_cbm_warning,
+                        )
                     )
-                )
+                except DataValidationError as ve:
+                    if not ve.bypassable_kinds:
+                        raise
+                    deferred_table_errors.append(ve)
+            if deferred_table_errors:
+                raise DataValidationError.combine(deferred_table_errors)
         except Exception as e:
             monitor.log_process_item("Data Parsing/Extraction", status="error", error=e)
             raise

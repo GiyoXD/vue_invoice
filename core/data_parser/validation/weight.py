@@ -30,6 +30,7 @@ def validate_weight_integrity(
         return
 
     reference_tare: Optional[decimal.Decimal] = None
+    tare_mismatches: List[str] = []
 
     for idx, row in enumerate(data_rows):
         net_val = row.col_net
@@ -75,9 +76,12 @@ def validate_weight_integrity(
                 error_msg = f"Row {row_num}: Tare mismatch (expected Gross = {expected_gross:.2f}, but found {gross_val:.2f})"
                 if not ignore_tare_warning:
                     logger.error(f"{prefix} {error_msg}")
-                    raise DataValidationError(error_msg)
+                    tare_mismatches.append(error_msg)
                 else:
                     logger.warning(f"{prefix} Ignored: {error_msg}")
                     if monitor:
                         table_prefix = f"[{table_id_str}] " if table_id_str else ""
                         monitor.log_warning(f"{table_prefix}Ignored: {error_msg}")
+
+    if tare_mismatches:
+        raise DataValidationError("\n".join(tare_mismatches), bypassable_kinds=("tare",))

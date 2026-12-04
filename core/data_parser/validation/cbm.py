@@ -174,7 +174,7 @@ def validate_cbm_pcs_proportion(
         else:
             if monitor:
                 monitor.log_process_item(f"{table_id_str} CBM Validation", status="error", error=summary)
-            raise DataValidationError(summary)
+            raise DataValidationError(summary, bypassable_kinds=("cbm",))
 
 
 def validate_distribution_basis(
@@ -182,7 +182,6 @@ def validate_distribution_basis(
     table_id_str: Optional[str] = None,
     column_mapping: Optional[Dict[str, str]] = None,
     monitor: Optional[Any] = None,
-    ignore_cbm_warning: bool = False
 ) -> None:
     """
     Validates that rows with distributable metrics (CBM) have a valid positive basis (e.g. PCS or SF).
@@ -201,13 +200,8 @@ def validate_distribution_basis(
             if basis_dec is None or basis_dec <= 0:
                 row_num = row.row_num if row.row_num is not None else idx + 1
                 err_msg = f"Row {row_num}: Has CBM ({cbm_dec:.4f}) but missing or zero {basis_col}. Corrupted Excel data."
-                if ignore_cbm_warning:
-                    logger.warning(f"{prefix} [Ignored]: {err_msg}")
-                    if monitor:
-                        monitor.log_warning(err_msg)
-                else:
-                    logger.error(f"{prefix} {err_msg}")
-                    if monitor:
-                        monitor.log_process_item(f"{table_id_str or 'Table'} Basis Validation", status="error", error=err_msg)
-                    raise DataValidationError(err_msg)
+                logger.error(f"{prefix} {err_msg}")
+                if monitor:
+                    monitor.log_process_item(f"{table_id_str or 'Table'} Basis Validation", status="error", error=err_msg)
+                raise DataValidationError(err_msg)
 

@@ -366,8 +366,9 @@ export default {
                 
                 <div class="error-actions">
                     <button class="btn-retry text-xs px-3 py-1.5 rounded-lg" @click="retryUpload">Try Again</button>
-                    <button v-if="isWeightError" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreTareAndRetry">Bypass Weight Check</button>
-                    <button v-if="uploadError.message && uploadError.message.includes('CBM')" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreCbmAndRetry">Bypass CBM Check</button>
+                    <button v-if="canBypassBoth" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreAllAndRetry">Bypass Weight &amp; CBM Checks</button>
+                    <button v-else-if="canBypassTare" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreTareAndRetry">Bypass Weight Check</button>
+                    <button v-else-if="canBypassCbm" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg text-xs transition-colors" @click="ignoreCbmAndRetry">Bypass CBM Check</button>
                     <button class="btn-copy-error text-xs px-3 py-1.5 rounded-lg" @click="copyError(uploadError)">Copy Error</button>
                 </div>
             </div>
@@ -549,15 +550,13 @@ export default {
             return selectedExistingFile.value?.filename || selectedFile.value?.name || '';
         });
 
-        const isWeightError = computed(() => {
-            const msg = uploadError.value?.message;
-            if (!msg) return false;
-            return msg.includes('Weight Integrity Error') ||
-                   msg.includes('Tare mismatch') ||
-                   msg.includes('Gross <= Net') ||
-                   msg.includes('Missing Gross Weight') ||
-                   msg.includes('Missing Net Weight');
+        const bypassableKinds = computed(() => {
+            return Array.isArray(uploadError.value?.bypassable) ? uploadError.value.bypassable : [];
         });
+
+        const canBypassTare = computed(() => bypassableKinds.value.includes('tare'));
+        const canBypassCbm = computed(() => bypassableKinds.value.includes('cbm'));
+        const canBypassBoth = computed(() => canBypassTare.value && canBypassCbm.value);
 
         const isSelected = (fileItem) => {
             return selectedExistingFile.value?.filename === fileItem.filename;
@@ -669,9 +668,13 @@ export default {
         };
 
         const formattedWarnings = computed(() => formatNotices(validationWarnings.value));
-        const formattedUploadErrors = computed(() =>
-            uploadError.value?.message ? formatErrors([uploadError.value.message]) : []
-        );
+        const formattedUploadErrors = computed(() => {
+            const errors = uploadError.value?.errors;
+            if (Array.isArray(errors) && errors.length > 0) {
+                return formatErrors(errors);
+            }
+            return uploadError.value?.message ? formatErrors([uploadError.value.message]) : [];
+        });
 
         const clearSearch = () => {
             fileSearchQuery.value = '';
@@ -695,7 +698,9 @@ export default {
             uploadStatus,
             uploadError,
             formattedUploadErrors,
-            isWeightError,
+            canBypassTare,
+            canBypassCbm,
+            canBypassBoth,
             showUploadTraceback,
             validationWarnings,
             formattedWarnings,
@@ -747,6 +752,7 @@ export default {
             retryUpload: store.retryUpload,
             ignoreTareAndRetry: store.ignoreTareAndRetry,
             ignoreCbmAndRetry: store.ignoreCbmAndRetry,
+            ignoreAllAndRetry: store.ignoreAllAndRetry,
             copyError: store.copyError
         };
     }

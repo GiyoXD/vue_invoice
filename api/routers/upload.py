@@ -361,6 +361,8 @@ def process_existing_file(req: ProcessExistingRequest, db: Session = Depends(get
     except DataValidationError as ve:
         return JSONResponse(status_code=422, content={
             "error": str(ve),
+            "errors": ve.errors,
+            "bypassable": sorted(ve.bypassable_kinds),
             "step": "Data Validation"
         })
     except Exception as e:
@@ -436,6 +438,8 @@ def upload_excel(
     except DataValidationError as ve:
         return JSONResponse(status_code=422, content={
             "error": str(ve),
+            "errors": ve.errors,
+            "bypassable": sorted(ve.bypassable_kinds),
             "step": "Data Validation"
         })
     except Exception as e:

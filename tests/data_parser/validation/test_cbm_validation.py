@@ -6,7 +6,7 @@ from core.data_parser.validation import validate_data, DataValidationError
 
 
 def test_integrity_phase_rejects_cbm_without_basis():
-    # Row 1 has CBM but missing basis -> should raise DataValidationError in integrity phase
+    # Row 1 has CBM but missing basis -> should raise hard DataValidationError in integrity phase
     data = [
         RawInvoiceRow(col_po="PO1", col_item="ITEM1", col_qty_pcs=None, col_cbm=Decimal("2.5"), row_num=5),
         RawInvoiceRow(col_po="PO1", col_item="ITEM2", col_qty_pcs=50, col_cbm=None, row_num=6),
@@ -15,6 +15,11 @@ def test_integrity_phase_rejects_cbm_without_basis():
     with pytest.raises(DataValidationError) as exc_info:
         validate_data(data, "Table 1", column_mapping, phase="integrity")
     assert "Row 5: Has CBM (2.5000) but missing or zero col_qty_pcs" in str(exc_info.value)
+    assert exc_info.value.bypassable_kinds == frozenset()
+
+    with pytest.raises(DataValidationError) as exc_bypass:
+        validate_data(data, "Table 1", column_mapping, phase="integrity", ignore_cbm_warning=True)
+    assert exc_bypass.value.bypassable_kinds == frozenset()
 
 
 def test_cbm_pcs_proportion_orphaned_row():
