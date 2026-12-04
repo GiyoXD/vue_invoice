@@ -6,6 +6,8 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from starlette.responses import Response
+from starlette.types import Scope
 
 # 1. Initialize System Config & Logging FIRST
 from core.system_config import sys_config
@@ -52,8 +54,15 @@ import mimetypes
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Mount frontend
-app.mount("/frontend", StaticFiles(directory=str(sys_config.frontend_dir), html=True), name="frontend")
+app.mount("/frontend", NoCacheStaticFiles(directory=str(sys_config.frontend_dir), html=True), name="frontend")
 
 # 4. Include Modular Routers
 from api.routers import blueprint, upload, generate, history, templates, logs, google_sheets

@@ -486,3 +486,22 @@ def test_api_upload_and_process_existing_422_contract(
         "bypassable": expected_bypassable,
         "step": "Data Validation",
     }
+
+
+def test_frontend_static_cache_control(client):
+    resp = client.get("/frontend/js/components/generator/FileUploader.js")
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-cache"
+    etag = resp.headers.get("etag")
+    assert etag
+
+    resp_304 = client.get(
+        "/frontend/js/components/generator/FileUploader.js",
+        headers={"If-None-Match": etag},
+    )
+    assert resp_304.status_code == 304
+    assert resp_304.headers.get("cache-control") == "no-cache"
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.headers.get("cache-control") is None
