@@ -1,12 +1,86 @@
 import logging
+import math
 import os
 from typing import Any, BinaryIO, Optional, Union
 
 import openpyxl
+import xlrd
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 logger = logging.getLogger(__name__)
+
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _is_ole2_xls(source: Union[str, os.PathLike[str], BinaryIO], is_buffer: bool) -> bool:
+    """Return True if the source begins with the OLE2 compound-file header used by .xls files."""
+    if is_buffer:
+        pos = source.tell()
+        try:
+            header = source.read(len(_OLE2_MAGIC))
+        finally:
+            source.seek(pos)
+        return header == _OLE2_MAGIC
+
+    with open(source, "rb") as f:
+        return f.read(len(_OLE2_MAGIC)) == _OLE2_MAGIC
+
+
+def _convert_xls_cell(cell_type: int, value: Any, datemode: int) -> Any:
+    """Convert an xlrd cell value into the corresponding openpyxl Python value."""
+    if cell_type in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return None
+    if cell_type == xlrd.XL_CELL_TEXT:
+        return value
+    if cell_type == xlrd.XL_CELL_NUMBER:
+        if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            return int(value)
+        return value
+    if cell_type == xlrd.XL_CELL_DATE:
+        return xlrd.xldate.xldate_as_datetime(value, datemode)
+    if cell_type == xlrd.XL_CELL_BOOLEAN:
+        return bool(value)
+    if cell_type == xlrd.XL_CELL_ERROR:
+        return xlrd.error_text_from_code.get(value)
+    return value
+
+
+def _load_xls_workbook(source: Union[str, os.PathLike[str], BinaryIO], is_buffer: bool) -> Workbook:
+    """Load a legacy .xls workbook with xlrd and populate an in-memory openpyxl Workbook."""
+    if is_buffer:
+        pos = source.tell()
+        try:
+            raw_bytes = source.read()
+        finally:
+            source.seek(pos)
+        xls_book = xlrd.open_workbook(file_contents=raw_bytes)
+    else:
+        xls_book = xlrd.open_workbook(filename=os.fspath(source))
+
+    wb = Workbook()
+    default_ws = wb.active
+    if default_ws is not None:
+        wb.remove(default_ws)
+
+    active_index = 0
+    for idx, xls_sheet in enumerate(xls_book.sheets()):
+        ws = wb.create_sheet(title=xls_sheet.name)
+        if getattr(xls_sheet, "sheet_selected", 0):
+            active_index = idx
+        for r in range(xls_sheet.nrows):
+            for c in range(xls_sheet.ncols):
+                converted = _convert_xls_cell(
+                    xls_sheet.cell_type(r, c),
+                    xls_sheet.cell_value(r, c),
+                    xls_book.datemode,
+                )
+                if converted is not None:
+                    ws.cell(row=r + 1, column=c + 1, value=converted)
+
+    if wb.worksheets:
+        wb.active = active_index
+    return wb
 
 
 class ExcelWorkbookReader:
@@ -48,7 +122,10 @@ class ExcelWorkbookReader:
             openpyxl.worksheet.worksheet.Worksheet: The loaded sheet object.
         """
         try:
-            self.workbook = openpyxl.load_workbook(self.file_path, data_only=data_only)
+            if _is_ole2_xls(self.file_path, self.is_buffer):
+                self.workbook = _load_xls_workbook(self.file_path, self.is_buffer)
+            else:
+                self.workbook = openpyxl.load_workbook(self.file_path, data_only=data_only)
 
             if sheet_name:
                 if sheet_name in self.workbook.sheetnames:
