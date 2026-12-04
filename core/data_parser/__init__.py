@@ -1,3 +1,3 @@
-from .main import ParseResult
+from .pipeline import ParseResult
 
 __all__ = ["ParseResult"]

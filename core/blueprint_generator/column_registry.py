@@ -23,7 +23,7 @@ from core.utils.loop_profiler import tick
 logger = logging.getLogger(__name__)
 
 @dataclass
-class ColumnDefinition:
+class ColumnSpec:
     """Defines how a specific column type behaves."""
     id: str                  # Internal System ID (e.g., 'col_qty_pcs')
     keywords: List[str]      # Header keywords for matching (e.g., ['pcs', 'quantity'])
@@ -31,7 +31,7 @@ class ColumnDefinition:
     width: float = 15.0      # Standard width fallback
     priority: int = 10       # Higher priority matches first (if needed)
 
-class BlueprintSchema:
+class ColumnRegistry:
     """Central registry of blueprint schema and definitions."""
 
     # 1. Sheet Classification Rules (Loaded dynamically)
@@ -51,39 +51,39 @@ class BlueprintSchema:
     # 2. Column Definitions
     # These replace the hardcoded HEADER_MAPPINGS in excel_scanner.py
     # and the hardcoded format checks.
-    _BASE_COLUMNS: Dict[str, ColumnDefinition] = {
-        "col_static": ColumnDefinition(id="col_static", keywords=[], width=24.71),
-        "col_po": ColumnDefinition(id="col_po", keywords=[], width=28.0),
-        "col_item": ColumnDefinition(id="col_item", keywords=[], width=22.14),
-        "col_desc": ColumnDefinition(id="col_desc", keywords=[], width=26.0),
-        "col_desc_header": ColumnDefinition(id="col_desc_header", keywords=[]),
-        "col_leather_type": ColumnDefinition(id="col_leather_type", keywords=[], width=20.0),
-        "col_qty_header": ColumnDefinition(id="col_qty_header", keywords=[]),
-        "col_qty_pcs": ColumnDefinition(id="col_qty_pcs", keywords=[], excel_format="#,##0"),
-        "col_qty_sf": ColumnDefinition(id="col_qty_sf", keywords=[], excel_format="#,##0.00"),
-        "col_unit_sf": ColumnDefinition(id="col_unit_sf", keywords=[], excel_format="#,##0.00"),
-        "col_unit_price": ColumnDefinition(id="col_unit_price", keywords=[], excel_format="#,##0.00"),
-        "col_amount": ColumnDefinition(id="col_amount", keywords=[], excel_format="#,##0.00", width=18.0),
-        "col_net": ColumnDefinition(id="col_net", keywords=[], excel_format="#,##0.00"),
-        "col_gross": ColumnDefinition(id="col_gross", keywords=[], excel_format="#,##0.00"),
-        "col_cbm": ColumnDefinition(id="col_cbm", keywords=[], excel_format="0.00"),
-        "col_no": ColumnDefinition(id="col_no", keywords=[]),
-        "col_pallet_count": ColumnDefinition(id="col_pallet_count", keywords=[]),
-        "col_pallet_no": ColumnDefinition(id="col_pallet_no", keywords=[]),
-        "col_pallet_id": ColumnDefinition(id="col_pallet_id", keywords=[]),
-        "col_dc": ColumnDefinition(id="col_dc", keywords=[], width=12.0),
-        "col_container_no": ColumnDefinition(id="col_container_no", keywords=[], width=18.0),
-        "col_remarks": ColumnDefinition(id="col_remarks", keywords=[], width=20.0),
-        "col_sqm": ColumnDefinition(id="col_sqm", keywords=[], excel_format="#,##0.00", width=16.0),
-        "col_hs_code": ColumnDefinition(id="col_hs_code", keywords=[]),
+    _BASE_COLUMNS: Dict[str, ColumnSpec] = {
+        "col_static": ColumnSpec(id="col_static", keywords=[], width=24.71),
+        "col_po": ColumnSpec(id="col_po", keywords=[], width=28.0),
+        "col_item": ColumnSpec(id="col_item", keywords=[], width=22.14),
+        "col_desc": ColumnSpec(id="col_desc", keywords=[], width=26.0),
+        "col_desc_header": ColumnSpec(id="col_desc_header", keywords=[]),
+        "col_leather_type": ColumnSpec(id="col_leather_type", keywords=[], width=20.0),
+        "col_qty_header": ColumnSpec(id="col_qty_header", keywords=[]),
+        "col_qty_pcs": ColumnSpec(id="col_qty_pcs", keywords=[], excel_format="#,##0"),
+        "col_qty_sf": ColumnSpec(id="col_qty_sf", keywords=[], excel_format="#,##0.00"),
+        "col_unit_sf": ColumnSpec(id="col_unit_sf", keywords=[], excel_format="#,##0.00"),
+        "col_unit_price": ColumnSpec(id="col_unit_price", keywords=[], excel_format="#,##0.00"),
+        "col_amount": ColumnSpec(id="col_amount", keywords=[], excel_format="#,##0.00", width=18.0),
+        "col_net": ColumnSpec(id="col_net", keywords=[], excel_format="#,##0.00"),
+        "col_gross": ColumnSpec(id="col_gross", keywords=[], excel_format="#,##0.00"),
+        "col_cbm": ColumnSpec(id="col_cbm", keywords=[], excel_format="0.00"),
+        "col_no": ColumnSpec(id="col_no", keywords=[]),
+        "col_pallet_count": ColumnSpec(id="col_pallet_count", keywords=[]),
+        "col_pallet_no": ColumnSpec(id="col_pallet_no", keywords=[]),
+        "col_pallet_id": ColumnSpec(id="col_pallet_id", keywords=[]),
+        "col_dc": ColumnSpec(id="col_dc", keywords=[], width=12.0),
+        "col_container_no": ColumnSpec(id="col_container_no", keywords=[], width=18.0),
+        "col_remarks": ColumnSpec(id="col_remarks", keywords=[], width=20.0),
+        "col_sqm": ColumnSpec(id="col_sqm", keywords=[], excel_format="#,##0.00", width=16.0),
+        "col_hs_code": ColumnSpec(id="col_hs_code", keywords=[]),
     }
 
     # Initialize COLUMNS to be dynamically populated/modified by load_dynamic_columns()
-    COLUMNS: Dict[str, ColumnDefinition] = {}
+    COLUMNS: Dict[str, ColumnSpec] = {}
 
-    # Pre-built keyword index: {keyword_lower: ColumnDefinition}
+    # Pre-built keyword index: {keyword_lower: ColumnSpec}
     # Built once by _rebuild_keyword_index(), called after _load_from_config()
-    _KEYWORD_INDEX: Dict[str, 'ColumnDefinition'] = {}
+    _KEYWORD_INDEX: Dict[str, 'ColumnSpec'] = {}
     _loaded_config_sig = None
 
     @classmethod
@@ -91,7 +91,7 @@ class BlueprintSchema:
         cls._loaded_config_sig = None
 
     @classmethod
-    def get_column_by_keyword(cls, header_text: str) -> Optional[ColumnDefinition]:
+    def get_column_by_keyword(cls, header_text: str) -> Optional[ColumnSpec]:
         """
         Identify a column definition based on header text.
         Returns the Best Match (or None).
@@ -122,7 +122,7 @@ class BlueprintSchema:
     @classmethod
     def _rebuild_keyword_index(cls) -> None:
         """
-        Builds {keyword_lower: ColumnDefinition} from all COLUMNS.
+        Builds {keyword_lower: ColumnSpec} from all COLUMNS.
         Must be called after load_dynamic_columns() to include config-defined columns.
         """
         cls._KEYWORD_INDEX = {}
@@ -131,7 +131,7 @@ class BlueprintSchema:
                 # First keyword wins (hardcoded takes priority since loaded first)
                 if keyword not in cls._KEYWORD_INDEX:
                     cls._KEYWORD_INDEX[keyword] = col_def
-        logger.debug(f"[BlueprintSchema] Keyword index built: {len(cls._KEYWORD_INDEX)} entries.")
+        logger.debug(f"[ColumnRegistry] Keyword index built: {len(cls._KEYWORD_INDEX)} entries.")
 
     @classmethod
     def get_format_for_id(cls, col_id: str) -> str:
@@ -181,7 +181,7 @@ class BlueprintSchema:
                     db_config = get_global_mapping_config()
                     col_defs = db_config.get("shipping_header_map", {})
                 except Exception as e:
-                    logger.warning(f"Failed loading DB mapping config in BlueprintSchema: {e}")
+                    logger.warning(f"Failed loading DB mapping config in ColumnRegistry: {e}")
                     col_defs = {}
 
             if not isinstance(col_defs, dict):
@@ -206,7 +206,7 @@ class BlueprintSchema:
                     if width != 15.0:
                         cls.COLUMNS[col_id].width = width
                 else:
-                    cls.COLUMNS[col_id] = ColumnDefinition(
+                    cls.COLUMNS[col_id] = ColumnSpec(
                         id=col_id,
                         keywords=keywords,
                         excel_format=excel_format,
@@ -231,7 +231,7 @@ class BlueprintSchema:
                             col_id = col_id.strip()
                             if col_id and not col_id.startswith("col_unknown") and col_id != "col_unknown":
                                 if col_id not in cls.COLUMNS:
-                                    cls.COLUMNS[col_id] = ColumnDefinition(
+                                    cls.COLUMNS[col_id] = ColumnSpec(
                                         id=col_id,
                                         keywords=[],
                                         excel_format="@",
@@ -240,10 +240,10 @@ class BlueprintSchema:
                                     loaded += 1
 
             if loaded:
-                logger.debug(f"[BlueprintSchema] Loaded {loaded} new column definition(s) from mapping_config.")
+                logger.debug(f"[ColumnRegistry] Loaded {loaded} new column definition(s) from mapping_config.")
 
         except Exception as e:
-            logger.exception("[BlueprintSchema] Failed to load dynamic columns from mapping_config")
+            logger.exception("[ColumnRegistry] Failed to load dynamic columns from mapping_config")
             raise e
 
         # Load Sheet Classification Rules dynamically
@@ -296,13 +296,13 @@ class BlueprintSchema:
 
 
 # Initialize COLUMNS to base columns
-BlueprintSchema.COLUMNS = copy.deepcopy(BlueprintSchema._BASE_COLUMNS)
+ColumnRegistry.COLUMNS = copy.deepcopy(ColumnRegistry._BASE_COLUMNS)
 
 # Load configuration from database to initialize sheet categories and baseline columns at import time safely
 try:
     from core.database.db_manager import get_global_mapping_config
     db_config = get_global_mapping_config()
-    BlueprintSchema.load_dynamic_columns(db_config)
+    ColumnRegistry.load_dynamic_columns(db_config)
 except Exception as e:
     # Build keyword index fallback if db load fails
-    BlueprintSchema._rebuild_keyword_index()
+    ColumnRegistry._rebuild_keyword_index()

@@ -1,16 +1,16 @@
 """
-Border Resolver - Centralized Border Logic for Table Grids
+Border Styler - Centralized Border Logic for Table Grids
 
 Stamps borders onto a completed TableGrid as a post-build step.
 All border decision-making lives here — no other module makes border choices.
 
 Usage:
-    resolver = BorderResolver(
+    styler = BorderStyler(
         default_border="side_grid",
         column_overrides={"col_static": "sides_only"}
     )
     # After all sections are built:
-    resolver.apply(grid)
+    styler.apply(grid)
 
 Resolution (per cell):
     1. Column override (e.g., col_static → sides_only)
@@ -46,7 +46,7 @@ VALUE_ONLY_CONTEXTS = {"value_only", "summary_value_only"}
 SUMMARY_CONTEXTS = NO_BORDER_CONTEXTS | VALUE_ONLY_CONTEXTS
 
 
-class BorderResolver:
+class BorderStyler:
     """
     Stamps borders onto a completed TableGrid.
 
@@ -192,7 +192,7 @@ class BorderResolver:
                         cell.style.border = pattern
 
         logger.debug(
-            f"BorderResolver applied borders to {len(all_rows)} rows "
+            f"BorderStyler applied borders to {len(all_rows)} rows "
             f"(mode={self.default_border}, overrides={list(self.column_overrides.keys())})"
         )
 
@@ -204,8 +204,8 @@ def _get_prop(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default) or default
 
 
-def apply_border_resolver(grid: Any, sheet_styling: Optional[Any] = None) -> None:
-    """Convenience helper to construct and apply BorderResolver to a grid using sheet styling config."""
+def apply_borders(grid: Any, sheet_styling: Optional[Any] = None) -> None:
+    """Convenience helper to construct and apply BorderStyler to a grid using sheet styling config."""
     if sheet_styling is None and hasattr(grid, "style_registry") and grid.style_registry:
         sheet_styling = getattr(grid.style_registry, "sheet_styling", None)
         if sheet_styling is None:
@@ -226,8 +226,8 @@ def apply_border_resolver(grid: Any, sheet_styling: Optional[Any] = None) -> Non
                         b_style = "sides_only"
                     column_border_overrides[col_id] = b_style
 
-    resolver = BorderResolver(
+    styler = BorderStyler(
         default_border=default_border,
         column_overrides=column_border_overrides
     )
-    resolver.apply(grid)
+    styler.apply(grid)

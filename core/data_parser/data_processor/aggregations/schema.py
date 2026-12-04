@@ -80,7 +80,7 @@ DAF_SUM_COLUMNS: Tuple[str, ...] = ("col_qty_sf", "col_amount", "col_net")
 PricingColumn = Literal["col_qty_sf", "col_net"]
 
 
-class DAFCompoundingResult(TypedDict):
+class DafGroupResult(TypedDict):
     col_po: str
     col_item: str
     col_desc: str
@@ -94,7 +94,7 @@ class DAFCompoundingResult(TypedDict):
 __all__ = [
     "COLUMN_REDUCERS",
     "CUSTOM_REQUIRED_COLUMNS",
-    "DAFCompoundingResult",
+    "DafGroupResult",
     "DAF_CHUNK_COLUMNS",
     "DAF_SUM_COLUMNS",
     "DECIMAL_COLUMNS",

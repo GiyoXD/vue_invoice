@@ -2,7 +2,7 @@
 from ..validation import DataValidationError, verify_pallet_integrity
 from .distribution import ProcessingError, distribute_values, inject_net_weight_pricing
 from .cbm import process_cbm_column
-from .pallet import normalize_pallet_count, format_pallet_counts_to_xy
+from .pallet import normalize_pallet_count, format_pallet_ranges
 from .normalization import normalize_table_types
 from .aggregations import (
     Aggregator,
@@ -13,12 +13,11 @@ from .aggregations import (
     calculate_leather_summary,
     calculate_footer_totals,
     format_aggregation_as_list,
-    perform_DAF_compounding,
+    build_daf_groups,
     execute_strategy,
-    run_aggregation_pipeline,
     build_aggregations,
 )
-from .footer import calculate_all_footers
+from .footer_calculator import calculate_all_footers
 
 __all__ = [
     "DataValidationError",
@@ -28,7 +27,7 @@ __all__ = [
     "inject_net_weight_pricing",
     "process_cbm_column",
     "normalize_pallet_count",
-    "format_pallet_counts_to_xy",
+    "format_pallet_ranges",
     "normalize_table_types",
     "Aggregator",
     "aggregate_standard_by_po_item_price",
@@ -38,9 +37,8 @@ __all__ = [
     "calculate_leather_summary",
     "calculate_footer_totals",
     "format_aggregation_as_list",
-    "perform_DAF_compounding",
+    "build_daf_groups",
     "execute_strategy",
-    "run_aggregation_pipeline",
     "build_aggregations",
     "calculate_all_footers",
 ]

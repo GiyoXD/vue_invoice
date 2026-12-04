@@ -405,7 +405,7 @@ def split_workbook_to_buffers(workbook, output_path) -> list:
 # Finalization
 # ---------------------------------------------------------------------------
 
-def finalize(ctx):
+def save_and_split_workbook(ctx):
     """Apply print settings, optionally split sheets, and save the workbook to disk."""
     apply_print_settings(ctx)
 

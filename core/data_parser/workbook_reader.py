@@ -9,7 +9,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 logger = logging.getLogger(__name__)
 
 
-class ExcelHandler:
+class ExcelWorkbookReader:
     """Handles loading and accessing data from Excel files using openpyxl."""
 
     def __init__(self, file_path_or_buffer: Union[str, os.PathLike[str], BinaryIO]) -> None:
@@ -24,7 +24,7 @@ class ExcelHandler:
         self.workbook: Optional[Workbook] = None
         self.sheet: Optional[Worksheet] = None
 
-    def __enter__(self) -> "ExcelHandler":
+    def __enter__(self) -> "ExcelWorkbookReader":
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:

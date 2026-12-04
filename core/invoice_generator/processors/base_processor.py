@@ -9,16 +9,16 @@ from openpyxl.worksheet.worksheet import Worksheet
 from core.models import InvoiceDocument
 from core.system_config import ConfigurationError
 from core.invoice_generator.models.context import ProcessorContext
-from core.invoice_generator.models.layout import SheetLayoutState
-from core.invoice_generator.models.config.layout import SheetLayoutModel
+from core.invoice_generator.models.sheet_state import SheetLayoutState
+from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
 from core.invoice_generator.models.config.styling import SheetStylingModel
 from core.invoice_generator.builders.summary import SummaryBuilder
-from core.invoice_generator.builders.layout_builder import LayoutBuilder
+from core.invoice_generator.builders.table_coordinator import TableCoordinator
 from core.invoice_generator.builders.image_injector import ImageInjector
-from core.invoice_generator.builders.json_template_builder import JsonTemplateStateBuilder
-from core.invoice_generator.mappers import resolve_summary_payload
+from core.invoice_generator.builders.template_restorer import TemplateRestorer
+from core.invoice_generator.mappers import build_summary_payload
 from core.invoice_generator.mappers.models import InvoiceMode
-from core.invoice_generator.resolvers.sheet_config_resolver import SheetConfigResolver
+from core.invoice_generator.loaders.sheet_provider import SheetDataProvider
 
 logger = logging.getLogger(__name__)
 
@@ -63,15 +63,15 @@ class SheetProcessor(ABC):
         # Layout state management
         self.layout_state: SheetLayoutState = SheetLayoutState()
         self.layout_state.ws = self.output_worksheet
-        _, column_mapping, _, _ = self.sheet_layout.structure.resolve_mappings(
+        _, column_mapping, _, _ = self.sheet_layout.structure.build_column_layout(
             DAF_mode=self.mode.DAF_mode,
             custom_mode=self.mode.custom_mode,
         )
         self.layout_state.column_mapping = column_mapping
         self.layout_state.advance_to(self.header_row)
 
-        # Config resolver & template state
-        self.resolver: SheetConfigResolver = SheetConfigResolver(
+        # Sheet data provider & template state
+        self.data_provider: SheetDataProvider = SheetDataProvider(
             config_loader=self.config_loader,
             sheet_name=self.sheet_name,
             worksheet=self.output_worksheet,
@@ -79,20 +79,20 @@ class SheetProcessor(ABC):
             args=self.args,
             mode=self.mode,
         )
-        self.template_state_builder: Optional[JsonTemplateStateBuilder] = self._load_template_state()
-        self.layout_builder: Optional[LayoutBuilder] = None
+        self.template_state_builder: Optional[TemplateRestorer] = self._load_template_state()
+        self.layout_builder: Optional[TableCoordinator] = None
 
-    def _load_template_state(self) -> Optional[JsonTemplateStateBuilder]:
-        """Loads JsonTemplateStateBuilder from parsed TemplateLayout if present."""
+    def _load_template_state(self) -> Optional[TemplateRestorer]:
+        """Loads TemplateRestorer from parsed TemplateLayout if present."""
         if not self.config_loader:
             return None
         layout = self.config_loader.get_template_layout(self.sheet_name)
         if not layout:
             return None
         try:
-            return JsonTemplateStateBuilder(layout)
+            return TemplateRestorer(layout)
         except Exception as e:
-            logger.error(f"Failed to load JsonTemplateStateBuilder for '{self.sheet_name}': {e}")
+            logger.error(f"Failed to load TemplateRestorer for '{self.sheet_name}': {e}")
             return None
 
     @abstractmethod
@@ -103,15 +103,15 @@ class SheetProcessor(ABC):
     def _build_table_layout(
         self,
         table_key: Optional[str] = None,
-    ) -> Optional[LayoutBuilder]:
-        """Resolves table rows via mapper and executes LayoutBuilder."""
-        table_resolver = self.resolver.get_table_data_resolver(table_key=table_key)
-        resolved_data = table_resolver.resolve()
+    ) -> Optional[TableCoordinator]:
+        """Maps table rows and executes TableCoordinator."""
+        table_mapper = self.data_provider.create_table_mapper(table_key=table_key)
+        resolved_data = table_mapper.map()
 
         sheet_layout = copy.deepcopy(self.sheet_layout)
         sheet_layout.structure.header_row = self.layout_state.next_free_row
 
-        layout_builder = LayoutBuilder(
+        layout_builder = TableCoordinator(
             worksheet=self.output_worksheet,
             sheet_styling=self.sheet_styling,
             sheet_layout=sheet_layout,
@@ -167,7 +167,7 @@ class SheetProcessor(ABC):
 
         logger.info(f"[SheetProcessor] Building page-level summary section for '{self.sheet_name}'")
         try:
-            payload = resolve_summary_payload(
+            payload = build_summary_payload(
                 invoice_data=self.invoice_data,
                 footer_data_model=footer_data,
             )
@@ -202,7 +202,7 @@ class SheetProcessor(ABC):
         """Restores template header elements from row 1 to header_row - 1."""
         if not self.template_state_builder:
             return
-        _, column_index_mapping, _, _ = self.sheet_layout.structure.resolve_mappings(
+        _, column_index_mapping, _, _ = self.sheet_layout.structure.build_column_layout(
             DAF_mode=self.mode.DAF_mode,
             custom_mode=self.mode.custom_mode,
         )

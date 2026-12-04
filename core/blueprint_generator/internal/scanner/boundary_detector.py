@@ -3,7 +3,7 @@ import re
 from typing import Dict, List, Any, Optional, Tuple
 from openpyxl.worksheet.worksheet import Worksheet
 
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 from core.utils.loop_profiler import loop_profiler, tick
 from .models import ZoneBoundaries
 
@@ -70,7 +70,7 @@ class _BoundaryScanner:
             cells = []
             max_col_idx = 0
             # Cap structural scan at 50 columns
-            for col in range(1, min(self.worksheet.max_column + 1, BlueprintSchema.MAX_SCAN_COLUMN)):
+            for col in range(1, min(self.worksheet.max_column + 1, ColumnRegistry.MAX_SCAN_COLUMN)):
                 tick("scanner._find_header_row", sub="structural_cells_checked")
                 cell = self.worksheet.cell(row=row, column=col)
                 if cell.value is not None and str(cell.value).strip():
@@ -123,7 +123,7 @@ class _BoundaryScanner:
         
         # 2. Check system rules
         tick("scanner._find_header_row", sub="rules_keyword_lookups")
-        if BlueprintSchema.get_column_by_keyword(value):
+        if ColumnRegistry.get_column_by_keyword(value):
             return True
             
         return False
@@ -134,7 +134,7 @@ class _BoundaryScanner:
         text_count = 0
         
         # Cap header scan at 25 (Col Y)
-        for col in range(1, min(self.worksheet.max_column + 1, BlueprintSchema.MAX_SCAN_COLUMN)):
+        for col in range(1, min(self.worksheet.max_column + 1, ColumnRegistry.MAX_SCAN_COLUMN)):
             tick("scanner._find_header_row", sub="cells_checked")
             cell = self.worksheet.cell(row=row, column=col)
             value = get_cell_value(cell)

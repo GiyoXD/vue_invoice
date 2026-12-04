@@ -3,7 +3,7 @@ from typing import Dict, Optional, Union, Any
 from .meta import MetaModel, FeaturesModel
 from .processing import ProcessingModel
 from .styling import StylingDefaultsModel, SheetStylingModel
-from .layout import SheetLayoutModel, FooterConfigModel
+from .sheet_layout import SheetLayoutModel, FooterConfigModel
 
 class GlobalDefaultsModel(BaseModel):
     footer: Optional[FooterConfigModel] = None

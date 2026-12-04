@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class ResolvedTableFooter(BaseModel):
+class MappedTableFooter(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     grand_total: Optional[Dict[str, Any]] = None
@@ -12,10 +12,10 @@ class ResolvedTableFooter(BaseModel):
     pallet_summary_total: Optional[int] = None
 
 
-class ResolvedTableData(BaseModel):
+class MappedTableData(BaseModel):
     data_rows: List[Dict[str, Any]] = Field(default_factory=list)
     num_data_rows: int = 0
-    footer: Optional[ResolvedTableFooter] = None
+    footer: Optional[MappedTableFooter] = None
 
 
 @dataclass
@@ -136,8 +136,8 @@ class InvoiceMode:
 __all__ = [
     "InvoiceMode",
     "MappingContext",
-    "ResolvedTableData",
-    "ResolvedTableFooter",
+    "MappedTableData",
+    "MappedTableFooter",
     "VALID_INVOICE_FORMATS",
     "VALID_PRICING_BASES",
 ]

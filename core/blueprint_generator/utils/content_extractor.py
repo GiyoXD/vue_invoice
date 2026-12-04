@@ -19,7 +19,7 @@ PALLET_PATTERN = re.compile(r'\d+\s*PALLETS?', re.IGNORECASE)
 PALLET_FORMULA_PATTERN = re.compile(r'PALLETS?', re.IGNORECASE)
 
 from core.utils.loop_profiler import tick, loop_profiler
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 
 # --- HELPER ---
 @loop_profiler.watch("content_extractor.get_cell_merge_colspan")
@@ -55,7 +55,7 @@ def _get_cell_value_safe(worksheet: Worksheet, cell) -> Optional[str]:
                 val = str(top_left_cell.value)
                 
                 # Clamp column boundary to prevent huge lateral scans
-                capped_max_col = min(max_col, max(50, BlueprintSchema.MAX_SCAN_COLUMN))
+                capped_max_col = min(max_col, max(50, ColumnRegistry.MAX_SCAN_COLUMN))
                 
                 # Expand only the columns (max ~50 iterations per merge, instead of 100,000)
                 for c in range(min_col, capped_max_col + 1):
@@ -166,7 +166,7 @@ def find_footer_hs_code(worksheet: Worksheet, start_row: int, end_row: int) -> T
     Scan specifically in the footer bounds for HS Code to determine if it's there, its colspan, and its column.
     """
     for row in range(start_row, end_row + 1):
-        for col in range(1, min(worksheet.max_column + 1, BlueprintSchema.MAX_SCAN_COLUMN)):
+        for col in range(1, min(worksheet.max_column + 1, ColumnRegistry.MAX_SCAN_COLUMN)):
             tick("content_extractor.find_footer_hs_code", sub="cells_scanned")
             cell = worksheet.cell(row=row, column=col)
             val = _get_cell_value_safe(worksheet, cell)
@@ -205,7 +205,7 @@ def find_total_label_cell(worksheet: Worksheet, start_row: int, end_row: int, ma
     best_match = None
     
     for row in range(start_row, end_row + 1):
-        for col in range(1, min(worksheet.max_column + 1, BlueprintSchema.MAX_SCAN_COLUMN)):
+        for col in range(1, min(worksheet.max_column + 1, ColumnRegistry.MAX_SCAN_COLUMN)):
             tick("content_extractor.find_total_label_cell", sub="cells_scanned")
             cell = worksheet.cell(row=row, column=col)
             val = _get_cell_value_safe(worksheet, cell)
@@ -230,7 +230,7 @@ def find_pallet_count_column(worksheet: Worksheet, footer_start_row: int, column
     """
     end_row = footer_end_row if footer_end_row is not None else footer_start_row
     for row in range(footer_start_row, end_row + 1):
-        for col in range(1, min(worksheet.max_column + 1, BlueprintSchema.MAX_SCAN_COLUMN)):
+        for col in range(1, min(worksheet.max_column + 1, ColumnRegistry.MAX_SCAN_COLUMN)):
             tick("content_extractor.find_pallet_count_column", sub="cols_scanned")
             cell = worksheet.cell(row=row, column=col)
             val = _get_cell_value_safe(worksheet, cell)

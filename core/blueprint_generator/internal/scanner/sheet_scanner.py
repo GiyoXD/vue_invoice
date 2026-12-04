@@ -2,24 +2,24 @@ import logging
 from typing import Dict, List, Any, Optional
 from openpyxl.worksheet.worksheet import Worksheet
 
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 from core.utils.loop_profiler import loop_profiler
 from .models import SheetAnalysis, ColumnInfo
-from .header_detector import BoundaryDetector
-from .tabular_scanner import TabularScanner
-from .template_scanner import TemplateScanner
+from .boundary_detector import BoundaryDetector
+from .table_scanner import TableScanner
+from .static_zone_scanner import StaticZoneScanner
 from .addon_scanner import AddonScanner
 
 logger = logging.getLogger(__name__)
 
 
-class SheetManager:
+class SheetScanner:
     """Coordinates analysis of a single worksheet by sequencing zone scanners."""
 
     def __init__(self, boundary_detector: BoundaryDetector):
         self.boundary_detector = boundary_detector
-        self.tabular_scanner = TabularScanner()
-        self.template_scanner = TemplateScanner()
+        self.table_scanner = TableScanner()
+        self.static_zone_scanner = StaticZoneScanner()
         self.addon_scanner = AddonScanner()
         self.logger = logger
 
@@ -46,7 +46,7 @@ class SheetManager:
                 return None
             
             # 2. Scan table zone (Zone 2)
-            table_layout = self.tabular_scanner.scan_table(
+            table_layout = self.table_scanner.scan_table(
                 worksheet, boundaries, mapping_config, skip_desc_scan, skip_hs_scan, sheet_name
             )
             
@@ -54,14 +54,14 @@ class SheetManager:
             data_source = self._determine_data_source(sheet_name, mapping_config)
             
             # 4. Scan static zones (Zone 1 & 3)
-            static_layout = self.template_scanner.scan_static_content(
+            static_layout = self.static_zone_scanner.scan_static_content(
                 worksheet=worksheet, 
                 boundaries=boundaries, 
                 columns=table_layout.columns, 
                 sheet_name=sheet_name
             )
             
-            # The TemplateScanner only scans for layout right now, so static hints should be just what the table scanner found
+            # The StaticZoneScanner only scans for layout right now, so static hints should be just what the table scanner found
             merged_hints = table_layout.static_content_hints
             
             # 5. Detect addon facts
@@ -102,7 +102,7 @@ class SheetManager:
             warning_msg = (
                 f"[{sheet_name}] ⚠️ Footer (Total row) NOT detected. "
                 f"WHAT TO DO: Ensure the sheet has a row starting with 'TOTAL' or 'TOTAL AMOUNT'. "
-                f"If the label is different, update 'tabular_scanner.py' or 'mapping_config.json'."
+                f"If the label is different, update 'table_scanner.py' or 'mapping_config.json'."
             )
             self.logger.warning(warning_msg)
             setattr(sheet_analysis, "_temp_warning", warning_msg)
@@ -130,13 +130,13 @@ class SheetManager:
             normalized_name.replace('_', ' ')
         }
         
-        # 1. Exact match check against BlueprintSchema definitions
+        # 1. Exact match check against ColumnRegistry definitions
         for variant in variants_to_check:
-            if variant in BlueprintSchema.AGGREGATION_SHEETS:
+            if variant in ColumnRegistry.AGGREGATION_SHEETS:
                 if variant.replace(' ', '_') == "summary_packing_list":
                     return "summary_packing_list"
                 return "aggregation"
-            elif variant in BlueprintSchema.PROCESSED_TABLES_SHEETS:
+            elif variant in ColumnRegistry.PROCESSED_TABLES_SHEETS:
                 return "processed_tables_multi"
             
         return "aggregation" # default   

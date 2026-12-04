@@ -262,7 +262,7 @@ def _extract_decimals_from_config(
     return decimals_result
 
 
-def resolve_customer_decimals(input_filename: Optional[str]) -> Dict[str, int]:
+def get_customer_decimals(input_filename: Optional[str]) -> Dict[str, int]:
     """
     Attempts to resolve customer blueprint from database using customer prefix
     extracted from filename (e.g. 'JF' from 'JF26024.xlsx').

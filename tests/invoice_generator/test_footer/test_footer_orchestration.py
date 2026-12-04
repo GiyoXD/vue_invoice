@@ -1,13 +1,13 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.footer import TableFooterBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.models.config.layout import FooterConfigModel
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
 
 def test_footer_orchestration_basic():
     column_mapping = {"col_po": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [[{"col_id": "col_po", "value": "TOTAL:", "style_context": "footer"}]]
     footer_config = FooterConfigModel(rows=rows)
@@ -27,7 +27,7 @@ def test_footer_orchestration_basic():
 def test_footer_orchestration_empty_config_raises():
     column_mapping = {"col_po": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     footer_config = FooterConfigModel(rows=[])
     
@@ -42,7 +42,7 @@ def test_footer_orchestration_empty_config_raises():
 def test_footer_orchestration_dynamic_sum_ranges():
     column_mapping = {"col_qty": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10)
     
     # Simulate data section bounds

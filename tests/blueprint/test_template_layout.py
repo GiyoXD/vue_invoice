@@ -67,7 +67,7 @@ def test_template_layout_roundtrip_new_format():
 
 
 def test_translate_template_rows_merge_translation():
-    from core.invoice_generator.builders.json_template_builder import translate_template_rows
+    from core.invoice_generator.builders.template_restorer import translate_template_rows
     
     # Template columns:
     # Col 1: normal, Col 2: merge start (spans 2-4), Col 3: inside merge, Col 4: inside merge
@@ -107,7 +107,7 @@ def test_translate_template_rows_merge_translation():
 
 
 def test_translate_template_rows_all_hidden_merge():
-    from core.invoice_generator.builders.json_template_builder import translate_template_rows
+    from core.invoice_generator.builders.template_restorer import translate_template_rows
     
     cell1 = UnitCell(
         col_index=2,

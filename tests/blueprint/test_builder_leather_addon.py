@@ -1,6 +1,6 @@
 import pytest
 from unittest.mock import MagicMock
-from core.blueprint_generator.internal.builder import ConfigBuilder
+from core.blueprint_generator.internal.builder import BlueprintBuilder
 from core.blueprint_generator.internal.scanner import SheetAnalysis
 from core.blueprint_generator.internal.scanner.models import ColumnInfo, FooterInfo
 from core.models import TemplateLayout, UnitRow, UnitCell
@@ -41,7 +41,7 @@ def test_config_builder_leather_summary_detection():
         pallet_count_col_id="col_pallet_no"
     )
 
-    builder = ConfigBuilder()
+    builder = BlueprintBuilder()
     footer_data = builder._build_footer(sheet)
     summary_data = builder._build_summary(sheet)
     footer_rows = footer_data["rows"]
@@ -83,7 +83,7 @@ def test_config_builder_leather_summary_skipped_when_no_pattern():
         merge_curr_colspan=1
     )
 
-    builder = ConfigBuilder()
+    builder = BlueprintBuilder()
     footer_data = builder._build_footer(sheet)
     summary_data = builder._build_summary(sheet)
     footer_rows = footer_data["rows"]

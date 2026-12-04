@@ -3,7 +3,7 @@ import copy
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
-from .table_grid import Grid
+from .table_grid import TableGrid
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +13,7 @@ class TableSectionBuilder(ABC):
     Abstract base class for all table section builders (Header, Data, Footer).
     Workers now operate purely on a Grid, abstracting away physical coordinates.
     """
-    def __init__(self, grid: Grid):
+    def __init__(self, grid: TableGrid):
         self.grid = grid
 
     @abstractmethod
@@ -97,12 +97,12 @@ class TableSectionBuilder(ABC):
         exclude_cols = exclude_cols or []
         excluded_idxs = set()
         for c_id in exclude_cols:
-            idx = self.grid._resolve_column(c_id)
+            idx = self.grid._get_column_index(c_id)
             if idx:
                 excluded_idxs.add(idx)
 
         for col_id in self.grid.column_mapping.keys():
-            col_idx = self.grid._resolve_column(col_id)
+            col_idx = self.grid._get_column_index(col_id)
             if col_idx not in excluded_idxs:
                 self.grid.write(row, col_id, None, context=context)
 

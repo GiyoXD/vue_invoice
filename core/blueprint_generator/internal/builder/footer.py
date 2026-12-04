@@ -1,7 +1,7 @@
 """
 Footer Builder - Builds footer section config for blueprint generation.
 
-Extracts footer row construction logic from ConfigBuilder, including:
+Extracts footer row construction logic from BlueprintBuilder, including:
 - Main total row with SUM formulas
 - Addon rows (leather summary, etc.) via AddonRegistry
 """

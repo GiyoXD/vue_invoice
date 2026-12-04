@@ -3,7 +3,7 @@ from typing import Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
-class ConfigValidator:
+class BlueprintValidator:
     """
     Validates a generated Invoice Configuration against the 'Ideal Master Config' structure.
     """
@@ -121,12 +121,12 @@ class BlueprintLogicValidator:
     @staticmethod
     def verify_strict_mode(sheet_analysis) -> None:
         """
-        Enforce Strict Mode: All column IDs must exist in BlueprintSchema.COLUMNS.
+        Enforce Strict Mode: All column IDs must exist in ColumnRegistry.COLUMNS.
         Raises ValueError if invalid/unknown ID is found.
         """
-        from ..schema import BlueprintSchema
+        from ..column_registry import ColumnRegistry
 
-        allowed_ids = set(BlueprintSchema.COLUMNS.keys())
+        allowed_ids = set(ColumnRegistry.COLUMNS.keys())
         
         for col in (sheet_analysis.columns or []):
             _validate_col(col.id, col.header, allowed_ids)

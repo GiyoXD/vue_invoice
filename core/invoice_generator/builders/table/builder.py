@@ -7,11 +7,11 @@ from openpyxl import Workbook
 
 from ...styling.style_registry import StyleRegistry
 from ...styling.dimension_registry import DimensionRegistry
-from ...models.layout import SheetLayoutState
+from ...models.sheet_state import SheetLayoutState
 from ...models.config.styling import SheetStylingModel
-from ...models.config.layout import SheetLayoutModel, ColumnDef, FooterConfigModel
-from ...mappers import ResolvedTableData, resolve_summary_payload, resolve_flat_footer_payload
-from .table_grid import Grid
+from ...models.config.sheet_layout import SheetLayoutModel, ColumnDef, FooterConfigModel
+from ...mappers import MappedTableData, build_summary_payload, build_flat_footer_payload
+from .table_grid import TableGrid
 
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ class TableBuilderConfig:
     worksheet: Worksheet
     sheet_styling: SheetStylingModel
     sheet_layout: SheetLayoutModel
-    resolved_data: ResolvedTableData
+    resolved_data: MappedTableData
 
 
 class TableBuilder:
@@ -46,15 +46,15 @@ class TableBuilder:
         """
         # Local imports to break circular dependencies
         from .header import TableHeaderBuilder
-        from .data import DataTableBuilderStyler as DataTableBuilder
+        from .data import TableDataBuilder
         from .footer import TableFooterBuilder
 
         self.layout_state = layout_state
 
         logger.debug(f"[TableBuilder] Building table at row {start_row}")
         
-        # 1. Resolve columns (DAF/custom filters & index mappings)
-        active_columns, column_mapping, column_colspan = self._resolve_columns()
+        # 1. Get active columns (DAF/custom filters & index mappings)
+        active_columns, column_mapping, column_colspan = self._get_active_columns()
         
         # 2. Setup StyleRegistry and DimensionRegistry
         style_registry = StyleRegistry(self.config.sheet_styling)
@@ -74,7 +74,7 @@ class TableBuilder:
         )
 
         # 4. Initialize the Master Grid
-        grid = Grid(column_mapping=column_mapping, style_registry=style_registry, column_colspan=column_colspan, dimension_registry=dimension_registry)
+        grid = TableGrid(column_mapping=column_mapping, style_registry=style_registry, column_colspan=column_colspan, dimension_registry=dimension_registry)
         grid.column_index_mapping = getattr(self, 'column_index_mapping', {})
         grid.set_start_row(start_row)
         self.grid = grid
@@ -131,7 +131,7 @@ class TableBuilder:
 
                 parent_column_ids = [col.id for col in active_columns if col.children]
 
-                data_builder = DataTableBuilder(
+                data_builder = TableDataBuilder(
                     grid=grid,
                     resolved_data=self.config.resolved_data,
                     parent_column_ids=parent_column_ids
@@ -139,7 +139,7 @@ class TableBuilder:
                 data_builder.build()
                 
             except Exception as e:
-                logger.error(f"[TableBuilder] DataTableBuilder crashed: {e}", exc_info=True)
+                logger.error(f"[TableBuilder] TableDataBuilder crashed: {e}", exc_info=True)
                 return False
         else:
             self.data_start_row = 0
@@ -156,9 +156,9 @@ class TableBuilder:
                         grid.merge(0, hs_model.col_id, rowspan=1, colspan=hs_model.colspan)
                     
                     # Pad other columns in this row to trigger styling
-                    written_idxs = {grid._resolve_column(hs_model.col_id)}
+                    written_idxs = {grid._get_column_index(hs_model.col_id)}
                     for col_id in grid.column_mapping.keys():
-                        c_idx = grid._resolve_column(col_id)
+                        c_idx = grid._get_column_index(col_id)
                         if c_idx not in written_idxs:
                             grid.write(0, col_id, None, context=hs_model.style_context)
                     
@@ -170,7 +170,7 @@ class TableBuilder:
             # Build flat table footer payload
             footer = self.config.resolved_data.footer if self.config.resolved_data else None
             raw_footer = footer.grand_total if footer else {}
-            payload = resolve_flat_footer_payload(raw_footer, footer_data_model=self.footer_data)
+            payload = build_flat_footer_payload(raw_footer, footer_data_model=self.footer_data)
             if footer:
                 for k, v in footer.model_dump().items():
                     if k not in ('grand_total', 'pallet_summary_total') and v is not None:
@@ -199,8 +199,8 @@ class TableBuilder:
                 return False
 
         # 8. Finalize borders (post-build: stamps borders onto the completed grid)
-        from ...styling.border_resolver import apply_border_resolver
-        apply_border_resolver(grid, self.config.sheet_styling)
+        from ...styling.border_styler import apply_borders
+        apply_borders(grid, self.config.sheet_styling)
 
         # 9. Export and write to Layout State
         row_models = grid.get_row_models()
@@ -210,9 +210,9 @@ class TableBuilder:
         self.next_row_after_footer = start_row + grid._cursor_row
         return True
 
-    def _resolve_columns(self) -> Tuple[List[ColumnDef], Dict[str, int], Dict[str, int]]:
+    def _get_active_columns(self) -> Tuple[List[ColumnDef], Dict[str, int], Dict[str, int]]:
         """
-        Resolves filtered columns and builds the logical ID to physical column index mapping.
+        Returns filtered columns and builds the logical ID to physical column index mapping.
         """
         self.column_index_mapping = self.config.sheet_layout.column_index_mapping
         return self.config.sheet_layout.active_columns, self.config.sheet_layout.column_mapping, self.config.sheet_layout.column_colspan

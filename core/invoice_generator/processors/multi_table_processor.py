@@ -4,10 +4,10 @@ from typing import Any, List, Optional, Tuple
 
 from .base_processor import SheetProcessor
 from ..builders.table import TableFooterBuilder
-from ..builders.table.table_grid import Grid
-from ..mappers import resolve_flat_footer_payload
-from ..models.config.layout import FooterConfigModel
-from ..utils.cell_converter import write_models_to_worksheet
+from ..builders.table.table_grid import TableGrid
+from ..mappers import build_flat_footer_payload
+from ..models.config.sheet_layout import FooterConfigModel
+from ..utils.worksheet_io import write_models_to_worksheet
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ class MultiTableProcessor(SheetProcessor):
             logger.error(f"No template state found for sheet '{self.sheet_name}'")
             return False
 
-        all_tables_data, table_keys = self._resolve_all_tables_data()
+        all_tables_data, table_keys = self._map_all_tables()
         if not all_tables_data:
             return True
 
@@ -34,7 +34,7 @@ class MultiTableProcessor(SheetProcessor):
 
         current_row = self.header_row
         all_footer_ranges: List[Tuple[int, int]] = []
-        last_grid: Optional[Grid] = None
+        last_grid: Optional[TableGrid] = None
 
         for i, table_key in enumerate(table_keys):
             is_last_table = (i == len(table_keys) - 1)
@@ -70,9 +70,9 @@ class MultiTableProcessor(SheetProcessor):
         logger.debug(f"Successfully processed {len(table_keys)} tables for sheet '{self.sheet_name}'.")
         return True
 
-    def _resolve_all_tables_data(self) -> Tuple[Optional[List[Any]], List[str]]:
-        """Resolves all tables data using the processor's resolver."""
-        all_tables_data = self.resolver._get_data_source_for_type("processed_tables_multi")
+    def _map_all_tables(self) -> Tuple[Optional[List[Any]], List[str]]:
+        """Selects all tables data using the processor's data provider."""
+        all_tables_data = self.data_provider.select_data("processed_tables_multi")
         if not all_tables_data or not isinstance(all_tables_data, list):
             logger.warning(f"'processed_tables_data' not found/valid or is not a list. Skipping '{self.sheet_name}'")
             return None, []
@@ -81,7 +81,7 @@ class MultiTableProcessor(SheetProcessor):
         logger.debug(f"Found {len(table_keys)} tables to process")
         return all_tables_data, table_keys
 
-    def _build_grand_total_row(self, current_row: int, all_data_ranges: List[Tuple[int, int]], last_grid: Grid) -> int:
+    def _build_grand_total_row(self, current_row: int, all_data_ranges: List[Tuple[int, int]], last_grid: TableGrid) -> int:
         """Builds the Grand Total row after all tables."""
         logger.info("Adding Grand Total Row")
 
@@ -91,14 +91,14 @@ class MultiTableProcessor(SheetProcessor):
 
         footer_data = self.invoice_data.footer_data
         raw_gt = footer_data.grand_total.model_dump()
-        gt_payload = resolve_flat_footer_payload(raw_gt)
+        gt_payload = build_flat_footer_payload(raw_gt)
         if footer_data.model_extra:
             for k, v in footer_data.model_extra.items():
                 if k not in ("grand_total", "table_totals"):
                     gt_payload.setdefault(k, v)
         gt_payload.setdefault("leather_summary", footer_data.leather_summary)
 
-        gt_grid = Grid(
+        gt_grid = TableGrid(
             column_mapping=last_grid.column_mapping,
             style_registry=last_grid.style_registry,
             column_colspan=last_grid.column_colspan,

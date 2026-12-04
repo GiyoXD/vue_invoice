@@ -3,22 +3,22 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 import openpyxl
 
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 
 from .models import ColumnInfo, SheetAnalysis, TemplateAnalysisResult
-from .header_detector import BoundaryDetector
-from .sheet_manager import SheetManager
+from .boundary_detector import BoundaryDetector
+from .sheet_scanner import SheetScanner
 
 logger = logging.getLogger(__name__)
 
 
-class WorkbookManager:
+class WorkbookScanner:
     """Orchestrates sheet-level analysis across an entire Excel workbook."""
     
     def __init__(self):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.boundary_detector = BoundaryDetector()
-        self.sheet_manager = SheetManager(self.boundary_detector)
+        self.sheet_scanner = SheetScanner(self.boundary_detector)
 
 
     def scan_template(self, template_path: str, mapping_config: Optional[Dict[str, Any]] = None, 
@@ -74,7 +74,7 @@ class WorkbookManager:
                 warnings.append(warn_msg)
                 continue
             worksheet = workbook[sheet_name]
-            analysis = self.sheet_manager.analyze_sheet(
+            analysis = self.sheet_scanner.analyze_sheet(
                 worksheet, 
                 sheet_name, 
                 mapping_config,
@@ -192,7 +192,7 @@ class WorkbookManager:
         
         # Exact match check
         for variant in variants_to_check:
-            if variant in BlueprintSchema.ALLOWED_SEARCH_SHEETS:
+            if variant in ColumnRegistry.ALLOWED_SEARCH_SHEETS:
                 is_supported = True
                 break
                 
@@ -206,10 +206,10 @@ if __name__ == "__main__":
     setup_logging(log_dir=sys_config.run_log_dir)
     
     if len(sys.argv) < 2:
-        print("Usage: python workbook_manager.py <template.xlsx>")
+        print("Usage: python workbook_scanner.py <template.xlsx>")
         sys.exit(1)
     
-    analyzer = WorkbookManager()
+    analyzer = WorkbookScanner()
     result = analyzer.scan_template(sys.argv[1])
     
     print(f"\nTemplate: {result.customer_code}")

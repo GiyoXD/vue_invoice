@@ -5,7 +5,7 @@ from core.models import InvoiceDocument
 
 logger = logging.getLogger(__name__)
 
-def get_data_source_for_type(
+def select_sheet_data(
     data_source_type: str, 
     invoice_data: Optional[InvoiceDocument], 
     sheet_name: str

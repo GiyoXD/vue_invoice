@@ -1,11 +1,11 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_grid_cursor_offset():
     column_mapping = {"col_a": 1, "col_b": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10) # Start row in sheet
 
     # 1. Cursor is 0. Writes go to relative rows 0 and 1
@@ -36,7 +36,7 @@ def test_grid_cursor_offset():
 def test_grid_write_formula_absolute_row_offset():
     column_mapping = {"col_a": 1, "col_b": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10) # Absolute worksheet starts at 10
     
     # Advance cursor by 5
@@ -59,7 +59,7 @@ def test_grid_write_with_context_style():
             "header": {"bold": True}
         }
     })
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.write(0, "col_a", "Header Text", context="header")
     
     cell = grid.get_cell(0, "col_a")
@@ -71,7 +71,7 @@ def test_grid_write_with_context_style():
 def test_grid_get_row_models():
     column_mapping = {"col_a": 1, "col_b": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     grid.write(0, "col_a", "row0_a")
     grid.write(2, "col_b", "row2_b")

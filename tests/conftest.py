@@ -73,7 +73,7 @@ def db(monkeypatch):
     import core.database.session as db_session
     import core.database.repositories.global_map_repository as global_map_repo
     import core.data_parser.config as parser_config
-    from core.blueprint_generator.schema import BlueprintSchema
+    from core.blueprint_generator.column_registry import ColumnRegistry
     from core.utils.cache import mapping_cache
 
     test_engine = create_engine(
@@ -100,9 +100,9 @@ def db(monkeypatch):
     # Snapshot mutable global mapping state so tests calling reload_dynamic_state() cannot leak
     saved_target_headers = copy.deepcopy(parser_config.TARGET_HEADERS_MAP)
     saved_mappings_loaded = parser_config._mappings_loaded
-    saved_bp_columns = copy.deepcopy(BlueprintSchema.COLUMNS)
-    saved_bp_sig = BlueprintSchema._loaded_config_sig
-    saved_bp_index = copy.deepcopy(BlueprintSchema._KEYWORD_INDEX)
+    saved_bp_columns = copy.deepcopy(ColumnRegistry.COLUMNS)
+    saved_bp_sig = ColumnRegistry._loaded_config_sig
+    saved_bp_index = copy.deepcopy(ColumnRegistry._KEYWORD_INDEX)
     mapping_cache.invalidate()
 
     session = TestSessionLocal()
@@ -118,9 +118,9 @@ def db(monkeypatch):
         parser_config._mappings_loaded = saved_mappings_loaded
         if "core.data_parser.sheet_parser" in sys.modules:
             sys.modules["core.data_parser.sheet_parser"].refresh_alias_lookup()
-        BlueprintSchema.COLUMNS = saved_bp_columns
-        BlueprintSchema._loaded_config_sig = saved_bp_sig
-        BlueprintSchema._KEYWORD_INDEX = saved_bp_index
+        ColumnRegistry.COLUMNS = saved_bp_columns
+        ColumnRegistry._loaded_config_sig = saved_bp_sig
+        ColumnRegistry._KEYWORD_INDEX = saved_bp_index
 
 
 @pytest.fixture

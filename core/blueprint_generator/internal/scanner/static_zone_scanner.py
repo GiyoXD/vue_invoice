@@ -17,7 +17,7 @@ from .models import ZoneBoundaries, ColumnInfo, FooterInfo
 
 logger = logging.getLogger(__name__)
 
-class TemplateScanner:
+class StaticZoneScanner:
     """Scans static template zones (Zone 1 & 3): content outside the table area."""
 
     def __init__(self):

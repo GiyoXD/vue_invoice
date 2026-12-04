@@ -53,7 +53,7 @@ def test_weight_integrity_collects_all_tare_mismatches():
 
 
 def test_process_table_collects_tare_and_cbm_errors_together(tmp_path):
-    from core.data_parser.main import _process_table
+    from core.data_parser.pipeline import _process_table
     from core.utils.pipeline_monitor import PipelineMonitor
 
     # Row 11 & 13 have Qty/CBM monotonicity error (6pcs=0.08 vs 4pcs=0.12),
@@ -130,7 +130,7 @@ def test_process_table_collects_tare_and_cbm_errors_together(tmp_path):
 
 
 def test_process_table_fails_fast_on_hard_weight_error(tmp_path):
-    from core.data_parser.main import _process_table
+    from core.data_parser.pipeline import _process_table
     from core.utils.pipeline_monitor import PipelineMonitor
 
     data = [

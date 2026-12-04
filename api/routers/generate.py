@@ -10,14 +10,14 @@ from typing import List, Optional, Any, Union, Dict
 from pathlib import Path
 from core.system_config import sys_config
 from core.orchestrator import Orchestrator
-from core.invoice_generator.resolvers import InvoiceAssetResolver
+from core.invoice_generator.loaders import BlueprintLoader
 from core.services import AdjustmentService
 from core.data_parser.data_processor import (
     build_aggregations,
     calculate_all_footers,
 )
 from core.models import Aggregations, InvoiceDocument, InvoiceInfo
-from core.data_parser.util.serializer import Serializer
+from core.data_parser.util.json_serializer import JsonSerializer
 
 router = APIRouter(prefix="/api", tags=["generate"])
 logger = logging.getLogger(__name__)
@@ -118,7 +118,7 @@ def generate_invoice(request: GenerateRequest):
 
         # Serialize once for disk persistence and response metadata
         full_data = doc.model_dump(by_alias=True, exclude_none=True)
-        json_string = Serializer.serialize_to_json(full_data, indent=4)
+        json_string = JsonSerializer.serialize_to_json(full_data, indent=4)
 
         # Persist changes to disk atomically; let I/O errors fail the request
         temp_fd, temp_path = tempfile.mkstemp(
@@ -144,11 +144,11 @@ def generate_invoice(request: GenerateRequest):
 
         if request.targets is not None:
             # Resolve custom list of (variant, task)
-            resolver = InvoiceAssetResolver(
+            loader = BlueprintLoader(
                 base_config_dir=sys_config.registry_dir,
                 base_template_dir=sys_config.templates_dir
             )
-            all_variants = resolver.resolve_all_variants(str(json_path_obj))
+            all_variants = loader.load_all_variants(str(json_path_obj))
             variant_map = {v["suffix"]: v for v in all_variants}
 
             modes_map = {
@@ -189,11 +189,11 @@ def generate_invoice(request: GenerateRequest):
                 mode_tasks.append({"suffix": "_ItemMerged", "daf_mode": False, "custom_mode": False, "item_merged_mode": True, "name": "Item-Merged Invoice"})
 
             variant_tasks = []
-            resolver = InvoiceAssetResolver(
+            loader = BlueprintLoader(
                 base_config_dir=sys_config.registry_dir,
                 base_template_dir=sys_config.templates_dir
             )
-            all_variants = resolver.resolve_all_variants(str(json_path_obj))
+            all_variants = loader.load_all_variants(str(json_path_obj))
             variant_map = {v["suffix"]: v for v in all_variants}
 
             if request.generate_kh and "_KH" in variant_map:

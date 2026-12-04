@@ -257,7 +257,7 @@ def _score_row_candidates(
     return all_column_candidates, header_text_columns
 
 
-def _resolve_price_amount_pair(
+def _assign_price_and_amount_columns(
     sheet: Worksheet,
     row_num: int,
 ) -> Tuple[Optional[int], Optional[int]]:
@@ -367,7 +367,7 @@ def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") 
     current_row_score = 0
     processed_canonicals: set[str] = set()
 
-    unit_col, amt_col = _resolve_price_amount_pair(sheet, row_num)
+    unit_col, amt_col = _assign_price_and_amount_columns(sheet, row_num)
     if unit_col is not None and amt_col is not None:
         potential_mapping['col_unit_price'] = get_column_letter(unit_col)
         potential_mapping['col_amount'] = get_column_letter(amt_col)
@@ -671,7 +671,7 @@ def extract_multiple_tables(sheet: Worksheet, header_rows: List[int], column_map
             sum((row.col_pallet_count or 0) for row in table)
             for table in all_tables_data
         )
-        data_processor.format_pallet_counts_to_xy(all_tables_data, total_pallets)
+        data_processor.format_pallet_ranges(all_tables_data, total_pallets)
         
     return all_tables_data
 

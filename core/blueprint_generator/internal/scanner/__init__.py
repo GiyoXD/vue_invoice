@@ -1,8 +1,8 @@
-from .workbook_manager import WorkbookManager
+from .workbook_scanner import WorkbookScanner
 from .models import TemplateAnalysisResult, SheetAnalysis, ColumnInfo
 
 __all__ = [
-    "WorkbookManager",
+    "WorkbookScanner",
     "TemplateAnalysisResult",
     "SheetAnalysis",
     "ColumnInfo"

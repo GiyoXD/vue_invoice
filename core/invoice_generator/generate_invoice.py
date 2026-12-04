@@ -13,7 +13,7 @@ import openpyxl
 from core.models import InvoiceDocument
 from core.invoice_generator.mappers.models import InvoiceMode
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
-from core.invoice_generator.builders.deep_sheet_builder import DeepSheetBuilder
+from core.invoice_generator.builders.metadata_sheet_builder import MetadataSheetBuilder
 from core.invoice_generator.processors.single_table_processor import SingleTableProcessor
 from core.invoice_generator.processors.multi_table_processor import MultiTableProcessor
 from core.invoice_generator.models.context import (
@@ -28,10 +28,10 @@ from core.invoice_generator.utils.workbook_utils import (
     inject_unknown_sheets,
     apply_print_settings,
     build_output_filename,
-    finalize,
+    save_and_split_workbook,
     split_workbook_to_buffers,
 )
-from core.invoice_generator.resolvers import InvoiceAssetResolver
+from core.invoice_generator.loaders import BlueprintLoader
 from core.system_config import sys_config
 
 logger = logging.getLogger(__name__)
@@ -55,8 +55,8 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
     except Exception:
         pass
 
-    # 1. Resolve Paths
-    input_data_path, output_path, template_dir, config_dir = _resolve_generation_paths(
+    # 1. Load generation inputs & paths
+    input_data_path, output_path, template_dir, config_dir = _load_generation_inputs(
         req.paths.input_data_path, req.paths.output_path, req.paths.template_dir, req.paths.config_dir
     )
 
@@ -108,7 +108,7 @@ def run_invoice_generation(req: InvoiceGenerationRequest):
                 if ctx.output_workbook: ctx.output_workbook.close()
                 return ctx.output_path.name, buffer.getvalue()
         else:
-            finalize(ctx)
+            save_and_split_workbook(ctx)
 
     return ctx.output_path
 
@@ -205,9 +205,9 @@ def _load_resources(ctx: GeneratorContext):
             ctx.template_xlsx_bytes = ctx.options.explicit_template_xlsx_bytes
         return
 
-    # A. Resolve Paths
-    resolver = InvoiceAssetResolver(base_config_dir=ctx.config_dir, base_template_dir=ctx.template_dir)
-    assets = resolver.resolve_assets_for_input_file(str(ctx.input_path))
+    # A. Load blueprint & template from DB
+    loader = BlueprintLoader(base_config_dir=ctx.config_dir, base_template_dir=ctx.template_dir)
+    assets = loader.load_for_file(str(ctx.input_path))
     
     if assets:
         if 'config' not in ctx.paths:
@@ -312,7 +312,7 @@ def _prepare_workbooks(ctx: GeneratorContext):
 
     # Deep Sheet Injection
     try:
-        DeepSheetBuilder.build(ctx.output_workbook, ctx.invoice_data)
+        MetadataSheetBuilder.build(ctx.output_workbook, ctx.invoice_data)
     except Exception as e:
         logger.error(f"DeepSheet injection failed: {e}", exc_info=True)
         raise
@@ -399,7 +399,7 @@ def _get_processor(ds_type: str, ctx: ProcessorContext):
         return SingleTableProcessor(ctx)
 
 
-def _resolve_generation_paths(
+def _load_generation_inputs(
     input_data_path: Path, 
     output_path: Path, 
     template_dir: Optional[Path] = None, 

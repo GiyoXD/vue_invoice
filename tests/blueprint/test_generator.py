@@ -269,7 +269,7 @@ def test_generator_analyze_and_generate_in_memory(tmp_path):
 
 def test_tabular_scanner_parent_header_override():
     from openpyxl import Workbook
-    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+    from core.blueprint_generator.internal.scanner.table_scanner import scan_columns
     
     wb = Workbook()
     ws = wb.active
@@ -308,7 +308,7 @@ def test_tabular_scanner_parent_header_override():
 def test_tabular_scanner_skip_vertically_merged_columns_for_font_info():
     from openpyxl import Workbook
     from openpyxl.styles import Font
-    from core.blueprint_generator.internal.scanner.tabular_scanner import TabularScanner
+    from core.blueprint_generator.internal.scanner.table_scanner import TableScanner
     from core.blueprint_generator.internal.scanner.models.boundaries import ZoneBoundaries
 
     wb = Workbook()
@@ -325,7 +325,7 @@ def test_tabular_scanner_skip_vertically_merged_columns_for_font_info():
     data_font = Font(name="Arial", size=10, bold=False)
     ws.cell(row=2, column=2).font = data_font
 
-    scanner = TabularScanner()
+    scanner = TableScanner()
     boundaries = ZoneBoundaries(
         header_row=1,
         data_start_row=2,
@@ -351,7 +351,7 @@ def test_tabular_scanner_skip_vertically_merged_columns_for_font_info():
 def test_tabular_scanner_fails_fast_on_nested_mappings():
     import pytest
     from openpyxl import Workbook
-    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+    from core.blueprint_generator.internal.scanner.table_scanner import scan_columns
     ws = Workbook().active
     nested_config = {"header_text_mappings": {"mappings": {"PO": "col_po"}}}
     with pytest.raises(ValueError, match="Legacy nested 'mappings'"):
@@ -360,7 +360,7 @@ def test_tabular_scanner_fails_fast_on_nested_mappings():
 
 def test_tabular_scanner_single_row_merged_header_does_not_scan_data_row_as_children():
     from openpyxl import Workbook
-    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+    from core.blueprint_generator.internal.scanner.table_scanner import scan_columns
 
     wb = Workbook()
     ws = wb.active
@@ -384,7 +384,7 @@ def test_tabular_scanner_single_row_merged_header_does_not_scan_data_row_as_chil
 
 def test_tabular_scanner_detects_split_description_leather_pattern():
     from openpyxl import Workbook
-    from core.blueprint_generator.internal.scanner.tabular_scanner import scan_columns
+    from core.blueprint_generator.internal.scanner.table_scanner import scan_columns
 
     wb = Workbook()
     ws = wb.active

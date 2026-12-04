@@ -1,13 +1,13 @@
 import logging
 from typing import Dict, Any, Optional
 from core.models import InvoiceDocument
-from .data_router import get_data_source_for_type
+from .data_selector import select_sheet_data
 from core.system_config import ConfigurationError
 
 logger = logging.getLogger(__name__)
 
-class BundleResolver:
-    """Resolves and extracts static configuration bundles (style, layout, mappings)."""
+class SheetInputExtractor:
+    """Extracts static configuration bundles (style, layout, mappings) for a sheet."""
     
     def __init__(self, sheet_config: Dict[str, Any], sheet_name: str, args: Any, invoice_data: InvoiceDocument):
         self._sheet_config = sheet_config
@@ -51,7 +51,7 @@ class BundleResolver:
         else:
             data_source_type = raw_source
         
-        data_source = get_data_source_for_type(data_source_type, self.invoice_data, self.sheet_name)
+        data_source = select_sheet_data(data_source_type, self.invoice_data, self.sheet_name)
         
         if table_key and isinstance(data_source, list):
             try:

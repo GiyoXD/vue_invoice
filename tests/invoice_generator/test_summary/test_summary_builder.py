@@ -1,13 +1,13 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.summary import SummaryBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.models.config.layout import FooterConfigModel
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
 
 def test_summary_builder_pallet_count_templating():
     column_mapping = {"col_item": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     
     rows = [[
@@ -25,7 +25,7 @@ def test_summary_builder_pallet_count_templating():
     assert grid._grid[0][1].value == "1 PALLET"
     
     # Test pluralization
-    grid2 = Grid(column_mapping, style_registry)
+    grid2 = TableGrid(column_mapping, style_registry)
     builder2 = SummaryBuilder(
         grid=grid2,
         summary_config=summary_config,
@@ -39,7 +39,7 @@ def test_summary_builder_pallet_count_templating():
 def test_summary_builder_rendering_and_merges():
     column_mapping = {"col_po": 1, "col_item": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     grid.set_section_bounds("data", 0, 4)  # mock data section
     
@@ -72,7 +72,7 @@ def test_summary_builder_rendering_and_merges():
 def test_summary_builder_repeating_rows():
     column_mapping = {"col_leather_type": 1, "col_pallet_count": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     
     # repeating row configuration
@@ -117,7 +117,7 @@ def test_summary_builder_repeating_rows():
 def test_summary_builder_bounds_registration():
     column_mapping = {"col_po": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     
     rows = [
@@ -145,11 +145,11 @@ def test_summary_builder_bounds_registration():
 
 
 def test_summary_builder_open_footer_data_passthrough():
-    from core.invoice_generator.mappers.mapper import resolve_summary_payload
+    from core.invoice_generator.mappers.table_mapper import build_summary_payload
 
     column_mapping = {"col_po": 1, "col_item": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
 
     rows = [
@@ -172,7 +172,7 @@ def test_summary_builder_open_footer_data_passthrough():
         }
     }
 
-    payload = resolve_summary_payload(invoice_data=invoice_data)
+    payload = build_summary_payload(invoice_data=invoice_data)
     assert payload["custom_scalar"] == "OPEN-VALUE"
     assert payload["custom_addon_list"] == [{"col_po": "CUSTOM-1"}, {"col_po": "CUSTOM-2"}]
 

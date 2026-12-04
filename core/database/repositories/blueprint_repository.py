@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 class BlueprintRepository:
     """
     Encapsulates all database query and storage operations for Blueprints.
-    This separates database access from core business logic (resolvers, generators, etc.).
+    This separates database access from core business logic (loaders, generators, etc.).
     """
 
     def __init__(self, db: Session):

@@ -1,6 +1,6 @@
 import pytest
 from openpyxl import Workbook
-from core.invoice_generator.models.layout import SheetLayoutState
+from core.invoice_generator.models.sheet_state import SheetLayoutState
 from core.models.cell import UnitRow, UnitCell, TemplateMerge
 
 def test_layout_coordinator_binding():
@@ -12,9 +12,9 @@ def test_layout_coordinator_binding():
     state.bind(ws, mapping, style_registry=None)
     
     assert state.ws == ws
-    assert state.resolve_column('col_desc') == 1
-    assert state.resolve_column('col_qty') == 2
-    assert state.resolve_column(3) == 3
+    assert state.get_column_index('col_desc') == 1
+    assert state.get_column_index('col_qty') == 2
+    assert state.get_column_index(3) == 3
 
 def test_layout_coordinator_merge_conflicts():
     wb = Workbook()

@@ -9,7 +9,7 @@ from core.data_parser.data_processor.aggregations.schema import (
     DAF_SUM_COLUMNS,
     INVOICE_FOOTER_COLUMNS,
 )
-from core.data_parser.main import main as run_data_parser
+from core.data_parser.pipeline import run_data_parser
 from core.data_parser.validation import DataValidationError
 from core.models import InvoiceDocument
 
@@ -124,7 +124,7 @@ def test_end_to_end_jf25057_totals_and_json_roundtrip(tmp_path: Path):
 
 def test_load_and_extract_tables_scans_other_sheet_when_active_has_no_headers(tmp_path: Path):
     import openpyxl
-    from core.data_parser.main import _load_and_extract_tables
+    from core.data_parser.pipeline import _load_and_extract_tables
     from core.utils.pipeline_monitor import PipelineMonitor
 
     wb = openpyxl.Workbook()

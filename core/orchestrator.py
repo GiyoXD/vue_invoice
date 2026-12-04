@@ -7,7 +7,7 @@ from typing import Dict, Optional, Tuple, Any, Union
 # Import the logic directly!
 from core.invoice_generator.generate_invoice import run_invoice_generation
 from core.invoice_generator.models.request import InvoiceGenerationRequest, InvoicePathConfig, ExplicitOverrides
-from core.data_parser.main import main as run_data_parser
+from core.data_parser.pipeline import run_data_parser
 from core.data_parser import ParseResult
 from core.data_parser.data_processor import DataValidationError
 from core.models import InvoiceDocument

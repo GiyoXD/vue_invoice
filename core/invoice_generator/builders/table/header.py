@@ -1,16 +1,16 @@
 import logging
 from typing import List
 
-from core.invoice_generator.models.config.layout import ColumnDef
+from core.invoice_generator.models.config.sheet_layout import ColumnDef
 
-from .table_grid import Grid
+from .table_grid import TableGrid
 from .base import TableSectionBuilder
 
 logger = logging.getLogger(__name__)
 
 
 class TableHeaderBuilder(TableSectionBuilder):
-    def __init__(self, grid: Grid, columns: List[ColumnDef]):
+    def __init__(self, grid: TableGrid, columns: List[ColumnDef]):
         """
         Initialize TableHeaderBuilder with typed column definitions and a grid.
 

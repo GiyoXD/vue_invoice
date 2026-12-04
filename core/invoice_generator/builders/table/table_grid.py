@@ -5,7 +5,7 @@ from openpyxl.utils import get_column_letter
 
 from ...styling.style_registry import StyleRegistry
 from ...styling.dimension_registry import DimensionRegistry
-from ...utils.cell_converter import convert_registry_style_to_cell_style
+from ...utils.worksheet_io import convert_registry_style_to_cell_style
 from ...utils.formula_formatter import extract_decimal_places, wrap_with_round
 from core.models.cell import UnitRow, UnitCell, TemplateMerge
 
@@ -43,14 +43,14 @@ class TableGrid(CoreGrid):
 
     def get_column_letter(self, col_id: str) -> str:
         """Resolves logical column ID to Excel column letter."""
-        idx = self._resolve_column(col_id)
+        idx = self._get_column_index(col_id)
         if idx is None or idx < 1:
             raise ValueError(f"Column ID '{col_id}' not found in grid mapping.")
         return get_column_letter(idx)
 
     def get_column_index(self, col_id: str) -> int:
         """Resolves logical column ID to physical 1-based column index."""
-        idx = self._resolve_column(col_id)
+        idx = self._get_column_index(col_id)
         if idx is None or idx < 1:
             raise ValueError(f"Column ID '{col_id}' not found in grid mapping.")
         return idx
@@ -80,8 +80,8 @@ class TableGrid(CoreGrid):
         phys_end = self.start_row_index + end
         return phys_start, phys_end
 
-    def _resolve_column(self, col_id: str) -> Optional[int]:
-        """Resolves a logical column ID to a physical 1-based index."""
+    def _get_column_index(self, col_id: str) -> Optional[int]:
+        """Returns physical 1-based column index for a logical column ID."""
         if isinstance(col_id, int):
             return col_id
         
@@ -97,9 +97,9 @@ class TableGrid(CoreGrid):
         """
         Writes a value to the grid at the given relative row and logical column ID.
         Applies styling (font, format, alignment, fill) based on the given context.
-        Borders are applied separately by BorderResolver after all sections are built.
+        Borders are applied separately by BorderStyler after all sections are built.
         """
-        col_idx = self._resolve_column(col_id)
+        col_idx = self._get_column_index(col_id)
         if not col_idx:
             logger.debug(f"Grid: Column ID '{col_id}' not found in mapping.")
             return
@@ -127,13 +127,13 @@ class TableGrid(CoreGrid):
         Translates a logical formula into a physical Excel formula and writes it to the grid.
         E.g., template="={col_ref_0}*{col_ref_1}", inputs=["col_qty", "col_price"]
         """
-        col_idx = self._resolve_column(col_id)
+        col_idx = self._get_column_index(col_id)
         if not col_idx:
             return
 
         formula = template
         for i, input_id in sorted(enumerate(inputs), key=lambda x: x[0], reverse=True):
-            input_col_idx = self._resolve_column(input_id)
+            input_col_idx = self._get_column_index(input_id)
             if input_col_idx:
                 col_letter = get_column_letter(input_col_idx)
                 formula = formula.replace(f'{{col_ref_{i}}}', f'{col_letter}{{row}}')
@@ -161,7 +161,7 @@ class TableGrid(CoreGrid):
         Automatically calculates the absolute coordinates for a section range on a column 
         and writes the formula to the grid. E.g. write_section_aggregate(row, 'col_qty', 'SUM', 'data')
         """
-        col_idx = self._resolve_column(col_id)
+        col_idx = self._get_column_index(col_id)
         if not col_idx:
             return
 
@@ -189,7 +189,7 @@ class TableGrid(CoreGrid):
         if rowspan <= 1 and colspan <= 1:
             return
 
-        col_idx = self._resolve_column(col_id)
+        col_idx = self._get_column_index(col_id)
         if not col_idx:
             return
 
@@ -198,7 +198,7 @@ class TableGrid(CoreGrid):
 
     def get_cell(self, row: int, col_id: Any, resolve_merge: bool = False) -> UnitCell:
         """Gets or creates a cell at a relative row and column ID/index."""
-        col_idx = self._resolve_column(col_id)
+        col_idx = self._get_column_index(col_id)
         actual_row = row + self._cursor_row
         return super().get_cell(actual_row, col_idx, resolve_merge=resolve_merge)
 
@@ -247,6 +247,3 @@ class TableGrid(CoreGrid):
                 grid_obj._grid[r][c] = UnitCell.from_dict(cell_data)
                 
         return grid_obj
-
-# Alias for backward compatibility
-Grid = TableGrid

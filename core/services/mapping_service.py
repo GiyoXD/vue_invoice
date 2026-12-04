@@ -278,7 +278,7 @@ class MappingService:
             import core.data_parser.sheet_parser as _sp_module
             _sp_module._ALIAS_REVERSE_LOOKUP = _build_alias_lookup()
             
-            from core.blueprint_generator.schema import BlueprintSchema
-            BlueprintSchema.load_dynamic_columns(data, force=force)
+            from core.blueprint_generator.column_registry import ColumnRegistry
+            ColumnRegistry.load_dynamic_columns(data, force=force)
         except Exception as e:
             logger.warning(f"Could not automatically reload mappings: {e}")

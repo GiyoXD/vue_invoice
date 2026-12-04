@@ -19,7 +19,7 @@ class CellStyler:
     Applies style definitions to Excel cells.
     
     Translates style dictionaries from StyleRegistry into openpyxl style objects.
-    Borders are NOT handled here — they are resolved by BorderResolver
+    Borders are NOT handled here — they are applied by BorderStyler
     and applied directly via the cell writer.
     
     Usage:
@@ -58,7 +58,7 @@ class CellStyler:
         # Apply fill color
         self._apply_fill(cell, style)
         
-        # Borders are NOT applied here — handled by BorderResolver
+        # Borders are NOT applied here — handled by BorderStyler
         
         # Apply number format
         self._apply_format(cell, style)
@@ -136,7 +136,7 @@ class CellStyler:
                 fill_type='solid'
             )
     
-    # _apply_borders removed — borders are resolved by BorderResolver
+    # _apply_borders removed — borders are applied by BorderStyler
     # and applied directly via write_models_to_worksheet
     
     def _apply_format(self, cell: Cell, style: Dict[str, Any]):

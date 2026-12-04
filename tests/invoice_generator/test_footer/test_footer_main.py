@@ -1,8 +1,8 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.footer import TableFooterBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.models.config.layout import FooterConfigModel
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
 
 def test_footer_builder_pads_styles_without_erasing_values():
     column_mapping = {"col_po": 1, "col_item": 2, "col_qty": 3}
@@ -16,7 +16,7 @@ def test_footer_builder_pads_styles_without_erasing_values():
             "footer": {"bold": True}
         }
     })
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     grid.set_section_bounds("data", 0, 4) # mock data section
     
@@ -42,7 +42,7 @@ def test_footer_builder_pads_styles_without_erasing_values():
 def test_footer_builder_pallet_count_templating():
     column_mapping = {"col_item": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     
     rows = [[
@@ -62,7 +62,7 @@ def test_footer_builder_pallet_count_templating():
     assert grid._grid[0][1].value == "1 PALLET"
     
     # Test pluralization
-    grid2 = Grid(column_mapping, style_registry)
+    grid2 = TableGrid(column_mapping, style_registry)
     builder2 = TableFooterBuilder(
         grid=grid2,
         footer_config=footer_config,
@@ -74,7 +74,7 @@ def test_footer_builder_pallet_count_templating():
 def test_footer_builder_main_footer_merges():
     column_mapping = {"col_po": 1, "col_item": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [[
         {"col_id": "col_po", "value": "TOTAL:", "colspan": 2, "style_context": "footer"}
@@ -97,7 +97,7 @@ def test_footer_builder_main_footer_merges():
 def test_footer_builder_pallet_count_zero_does_not_skip_row():
     column_mapping = {"col_po": 1, "col_item": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(1)
     
     rows = [[

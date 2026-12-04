@@ -4,7 +4,7 @@ from typing import Dict, Any
 
 from core.invoice_generator.mappers import (
     TableDataMapper,
-    ResolvedTableData,
+    MappedTableData,
     TableBinding,
     MappingContext,
     InvoiceMode,
@@ -233,15 +233,15 @@ def test_binding_resolution_pipeline():
     assert binding.mode.custom_mode is False
     assert binding.mode.invoice_format == "standard"
 
-    resolved = binding.resolve()
-    assert isinstance(resolved, ResolvedTableData)
+    resolved = binding.map()
+    assert isinstance(resolved, MappedTableData)
     assert resolved.num_data_rows == 1
     assert resolved.data_rows[0]["col_item"] == "leather_bag"
 
 
 def test_table_footer_mapper_from_binding():
     """Verify TableFooterMapper initialized with a TableBinding resolves correctly."""
-    from core.invoice_generator.mappers import TableBinding, TableFooterMapper, ResolvedTableFooter
+    from core.invoice_generator.mappers import TableBinding, TableFooterMapper, MappedTableFooter
 
     data_config = {
         "data_source": [{"col_item": "leather_bag"}],
@@ -253,9 +253,9 @@ def test_table_footer_mapper_from_binding():
 
     binding = TableBinding.from_bundles(data_config, context_config)
     footer_mapper = TableFooterMapper(binding=binding)
-    resolved_footer = footer_mapper.resolve()
+    resolved_footer = footer_mapper.map()
 
-    assert isinstance(resolved_footer, ResolvedTableFooter)
+    assert isinstance(resolved_footer, MappedTableFooter)
     assert resolved_footer.pallet_summary_total == 5
     assert footer_mapper.mode is binding.mode
     assert footer_mapper.context.invoice_format == "standard"
@@ -264,7 +264,7 @@ def test_table_footer_mapper_from_binding():
 
 def test_table_footer_mapper_create_from_bundles():
     """Verify TableFooterMapper.create_from_bundles creates mapper with self.mode and resolves properly."""
-    from core.invoice_generator.mappers import TableFooterMapper, ResolvedTableFooter
+    from core.invoice_generator.mappers import TableFooterMapper, MappedTableFooter
 
     data_config = {
         "data_source": [{"col_item": "leather_bag"}],
@@ -279,8 +279,8 @@ def test_table_footer_mapper_create_from_bundles():
     assert footer_mapper.mode.invoice_format == "standard"
     assert footer_mapper.mode.pricing_basis == "sqft"
 
-    resolved_footer = footer_mapper.resolve()
-    assert isinstance(resolved_footer, ResolvedTableFooter)
+    resolved_footer = footer_mapper.map()
+    assert isinstance(resolved_footer, MappedTableFooter)
     assert resolved_footer.pallet_summary_total == 3
 
 
@@ -346,7 +346,7 @@ def test_table_data_mapper_with_typed_invoice_document():
         context_config=context_config,
         mode=mode
     )
-    resolved = mapper.resolve()
+    resolved = mapper.map()
     assert resolved.num_data_rows == 1
     assert mapper.mode.pricing_net_weight is True
 

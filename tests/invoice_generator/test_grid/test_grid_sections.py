@@ -1,11 +1,11 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_section_bounds_tracking():
     column_mapping = {"col_a": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10)
     
     # 1. Advance row to 2, then mark start
@@ -25,7 +25,7 @@ def test_section_bounds_tracking():
 def test_section_bounds_fallback():
     column_mapping = {"col_a": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10)
     grid.advance_row(3)
     

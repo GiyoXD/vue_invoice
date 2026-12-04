@@ -280,11 +280,11 @@ class BlueprintService:
         """
         Return list of valid system columns for mapping.
         """
-        from core.blueprint_generator.schema import BlueprintSchema
+        from core.blueprint_generator.column_registry import ColumnRegistry
         
         options = []
         # Sort by ID
-        sorted_cols = sorted(BlueprintSchema.COLUMNS.values(), key=lambda c: c.id)
+        sorted_cols = sorted(ColumnRegistry.COLUMNS.values(), key=lambda c: c.id)
         
         for col in sorted_cols:
             options.append({
@@ -402,7 +402,7 @@ class BlueprintService:
             data["table_info"].update(info)
 
         # Inject column mappings so the frontend knows exactly which column is mapped to which system ID
-        from core.blueprint_generator.schema import BlueprintSchema
+        from core.blueprint_generator.column_registry import ColumnRegistry
         column_mappings = {}
         for sheet_name, sheet_conf in layout_bundle.items():
             if not isinstance(sheet_conf, dict):
@@ -413,7 +413,7 @@ class BlueprintService:
                 if not isinstance(c, dict):
                     continue
                 col_id = c.get("id")
-                schema_col = BlueprintSchema.COLUMNS.get(col_id)
+                schema_col = ColumnRegistry.COLUMNS.get(col_id)
                 width = c.get("width") or (schema_col.width if schema_col else 15.0)
                 sheet_cols.append({
                     "id": col_id,

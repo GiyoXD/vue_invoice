@@ -13,7 +13,7 @@ from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 
 from ..scanner import TemplateAnalysisResult, SheetAnalysis, ColumnInfo
-from ..validator import ConfigValidator, BlueprintLogicValidator
+from ..validator import BlueprintValidator, BlueprintLogicValidator
 from ..addons import AddonRegistry
 from .footer import build_footer
 from .summary import build_summary
@@ -24,7 +24,7 @@ from core.invoice_generator.utils.formula_formatter import extract_decimal_place
 logger = logging.getLogger(__name__)
 
 
-class ConfigBuilder:
+class BlueprintBuilder:
     """Builds bundle config from template analysis."""
     
     # Default field mappings by data source type.
@@ -459,7 +459,7 @@ class ConfigBuilder:
 if __name__ == "__main__":
     import sys
     import json
-    from .scanner import WorkbookManager
+    from .scanner import WorkbookScanner
     
     from core.logger_config import setup_logging
     from core.system_config import sys_config
@@ -469,10 +469,10 @@ if __name__ == "__main__":
         print("Usage: python config_builder.py <template.xlsx>")
         sys.exit(1)
     
-    scanner = WorkbookManager()
+    scanner = WorkbookScanner()
     result = scanner.scan_template(sys.argv[1])
     
-    builder = ConfigBuilder()
+    builder = BlueprintBuilder()
     bundle = builder.build_config(result)
     
     print(json.dumps(bundle, indent=2, ensure_ascii=False))

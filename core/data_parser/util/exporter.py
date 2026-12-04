@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple, Union, Sequence
 
-from .serializer import Serializer
+from .json_serializer import JsonSerializer
 from .. import config as cfg
 from ..data_processor import build_aggregations, calculate_all_footers, normalize_table_types
 from core.models import Aggregations, DEFAULT_CUSTOMER_DECIMALS, InvoiceDocument, InvoiceMetadata, InvoiceRow
@@ -29,7 +29,7 @@ def export_invoice_data(
 ) -> Union[Path, Tuple[Path, InvoiceDocument]]:
     """
     Constructs the canonical InvoiceDocument model from the processed tables and metadata,
-    serializes it using the custom Serializer utility, and atomically writes it to disk.
+    serializes it using the custom JsonSerializer utility, and atomically writes it to disk.
 
     Args:
         output_dir (Path): Directory where the output JSON file will be stored.
@@ -90,8 +90,8 @@ def export_invoice_data(
 
     final_json_structure = doc.model_dump(by_alias=True, exclude_none=True)
 
-    # 3. Serialize payload using Serializer helper
-    json_output_string = Serializer.serialize_to_json(final_json_structure, indent=4)
+    # 3. Serialize payload using JsonSerializer helper
+    json_output_string = JsonSerializer.serialize_to_json(final_json_structure, indent=4)
     logger.debug(f"Generated JSON output structure successfully ({len(json_output_string)} chars).")
 
     # 4. Determine target filename & path

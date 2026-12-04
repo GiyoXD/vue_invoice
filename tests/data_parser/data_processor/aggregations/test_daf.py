@@ -3,13 +3,13 @@ from decimal import Decimal
 from typing import Any, Dict, List
 
 from core.data_parser import data_processor
-from core.data_parser.data_processor.aggregations.daf import perform_DAF_compounding, format_chunks
+from core.data_parser.data_processor.aggregations.daf import build_daf_groups, format_chunks
 from core.models.invoice_row import InvoiceRow
 
 
 def test_daf_empty_input():
     """Empty list returns single default empty quantized DAF row."""
-    res = perform_DAF_compounding([])
+    res = build_daf_groups([])
     assert len(res) == 1
     assert res[0] == {
         "col_po": "",
@@ -56,7 +56,7 @@ def test_daf_material_split_buffalo_and_normal():
         ),
     ]
 
-    res = perform_DAF_compounding(data)
+    res = build_daf_groups(data)
     assert len(res) == 2
 
     # Buffalo group is first
@@ -97,7 +97,7 @@ def test_daf_po_chunk_under_7_pos():
         for i in range(1, 8)  # Exactly 7 POs <= 7
     ]
 
-    res = perform_DAF_compounding(data)
+    res = build_daf_groups(data)
     assert len(res) == 1
     assert res[0]["material_type"] == "po_chunk"
     assert res[0]["col_po"] == "PO-1/PO-2\nPO-3/PO-4\nPO-5/PO-6\nPO-7"
@@ -124,7 +124,7 @@ def test_daf_po_chunk_over_7_pos():
         for i in range(1, 9)  # 8 POs > 7
     ]
 
-    res_8 = perform_DAF_compounding(data_8)
+    res_8 = build_daf_groups(data_8)
     assert len(res_8) == 2
     assert res_8[0]["material_type"] == "po_chunk"
     assert res_8[1]["material_type"] == "po_chunk"
@@ -153,7 +153,7 @@ def test_daf_po_chunk_over_7_pos():
         for i in range(1, 10)  # 9 POs > 7
     ]
 
-    res = perform_DAF_compounding(data_9)
+    res = build_daf_groups(data_9)
     assert len(res) == 2
     assert res[0]["material_type"] == "po_chunk"
     assert res[1]["material_type"] == "po_chunk"
@@ -192,7 +192,7 @@ def test_daf_formatting_and_separators():
     ]
 
     # Custom chunk_size and separators
-    res_custom = perform_DAF_compounding(
+    res_custom = build_daf_groups(
         data,
         chunk_size=2,
         item_separator=" ; ",
@@ -202,11 +202,11 @@ def test_daf_formatting_and_separators():
     assert res_custom[0]["col_po"] == "PO-1 ; PO-2 | PO-3 ; PO-4"
 
     # Invalid chunk_size <= 0 defaults to 2
-    res_neg = perform_DAF_compounding(data, chunk_size=-1)
+    res_neg = build_daf_groups(data, chunk_size=-1)
     assert len(res_neg) == 1
     assert res_neg[0]["col_po"] == "PO-1/PO-2\nPO-3/PO-4"
 
-    res_zero = perform_DAF_compounding(data, chunk_size=0)
+    res_zero = build_daf_groups(data, chunk_size=0)
     assert len(res_zero) == 1
     assert res_zero[0]["col_po"] == "PO-1/PO-2\nPO-3/PO-4"
 
@@ -240,7 +240,7 @@ def test_daf_decimals_quantization():
         # col_net omitted to verify default 2 decimal places
     }
 
-    res = perform_DAF_compounding(data, decimals_map=decimals_map)
+    res = build_daf_groups(data, decimals_map=decimals_map)
     assert len(res) == 1
     assert res[0]["col_qty_sf"] == Decimal("150.667")
     assert res[0]["col_amount"] == Decimal("1505.4")
@@ -277,14 +277,14 @@ def test_perform_daf_compounding_mixed_materials():
             col_dc="DC-SOUTH",
         ),
     ]
-    daf_res = perform_DAF_compounding(data)
+    daf_res = build_daf_groups(data)
     assert len(daf_res) == 2
     assert daf_res[0]["material_type"] == "buffalo"
     assert daf_res[1]["material_type"] == "normal"
 
 
 def test_perform_daf_compounding_empty_rows():
-    daf_res = perform_DAF_compounding([])
+    daf_res = build_daf_groups([])
     assert len(daf_res) == 1
     assert daf_res[0]["col_qty_sf"] == Decimal(0)
 
@@ -298,7 +298,7 @@ def test_daf_explicit_arguments():
     decimals_map = {"col_qty_sf": 3, "col_amount": 3, "col_net": 3}
 
     # 1. run_aggregation_pipeline with explicit arguments
-    res1 = data_processor.run_aggregation_pipeline(
+    res1 = data_processor.build_aggregations(
         daf_data,
         decimals_map=decimals_map,
         chunk_size=2,
@@ -323,8 +323,8 @@ def test_daf_explicit_arguments():
     assert strat_res[0]["col_po"] == "PO1 ; PO2 // PO3"
     assert strat_res[0]["col_qty_sf"] == Decimal("30.000")
 
-    # 3. Direct perform_DAF_compounding with explicit arguments
-    direct_res = perform_DAF_compounding(
+    # 3. Direct build_daf_groups with explicit arguments
+    direct_res = build_daf_groups(
         daf_data,
         chunk_size=2,
         item_separator=" / ",
@@ -335,7 +335,7 @@ def test_daf_explicit_arguments():
     assert direct_res[0]["col_qty_sf"] == Decimal("30.000")
 
     # 4. Empty string separators
-    direct_empty = perform_DAF_compounding(
+    direct_empty = build_daf_groups(
         daf_data,
         chunk_size=2,
         item_separator="",
@@ -345,7 +345,7 @@ def test_daf_explicit_arguments():
     assert direct_empty[0]["col_item"] == "ITEM1ITEM2ITEM3"
 
     # 5. Invalid chunk_size fallback to 2
-    direct_zero = perform_DAF_compounding(
+    direct_zero = build_daf_groups(
         daf_data,
         chunk_size=0,
         item_separator="/",
@@ -353,7 +353,7 @@ def test_daf_explicit_arguments():
     )
     assert direct_zero[0]["col_po"] == "PO1/PO2\nPO3"
 
-    direct_neg = perform_DAF_compounding(
+    direct_neg = build_daf_groups(
         daf_data,
         chunk_size=-1,
         item_separator="/",

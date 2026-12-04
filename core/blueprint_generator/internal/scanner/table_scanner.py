@@ -4,11 +4,11 @@ from typing import Dict, List, Any, Optional, Tuple
 from collections import Counter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 from core.utils.loop_profiler import loop_profiler, tick
 from core.blueprint_generator.utils.openpyxl_utils import get_actual_column_width
 from .models import ColumnInfo, TableLayout, ZoneBoundaries, FooterInfo
-from .header_detector import get_cell_value
+from .boundary_detector import get_cell_value
 from core.blueprint_generator.utils.content_extractor import (
     detect_static_description_label,
     extract_static_column_values,
@@ -237,7 +237,7 @@ class _ColumnScanner:
                 if res_id:
                     return str(res_id).strip()
 
-        col_def = BlueprintSchema.get_column_by_keyword(header_text)
+        col_def = ColumnRegistry.get_column_by_keyword(header_text)
         if col_def:
             return col_def.id
 
@@ -245,7 +245,7 @@ class _ColumnScanner:
     
     def determine_format(self, col_id: str) -> str:
         """Determine number format for column using Rules."""
-        return BlueprintSchema.get_format_for_id(col_id)
+        return ColumnRegistry.get_format_for_id(col_id)
 
 
     def _get_cell_span(self, col: int, merged_ranges: List[Any]) -> Tuple[int, int]:
@@ -317,7 +317,7 @@ class _ColumnScanner:
         columns = []
         
         merged_ranges, all_merges_at_header = self._get_merged_header_ranges()
-        safe_max = min(self.worksheet.max_column, BlueprintSchema.MAX_SCAN_COLUMN) + 1
+        safe_max = min(self.worksheet.max_column, ColumnRegistry.MAX_SCAN_COLUMN) + 1
         
         col_iter = iter(range(1, safe_max))
         for col in col_iter:
@@ -366,7 +366,7 @@ def find_column_id_by_index(col_index: int, columns: List[ColumnInfo]) -> Option
     return None
 
 
-class TabularScanner:
+class TableScanner:
     """Scans the entire table zone (Zone 2): columns, styling, and footer."""
 
     def scan_table(self, worksheet: Worksheet, boundaries: ZoneBoundaries, 
@@ -422,7 +422,7 @@ class TabularScanner:
             static_content_hints=static_hints
         )
 
-    @loop_profiler.watch("tabular_scanner.scan_footer")
+    @loop_profiler.watch("table_scanner.scan_footer")
     def scan_footer(self, worksheet: Worksheet, boundaries: ZoneBoundaries, 
                     columns: List[ColumnInfo], mapping_config: Optional[Dict[str, Any]] = None, 
                     skip_hs_scan: bool = False) -> Optional[FooterInfo]:
@@ -466,8 +466,8 @@ class TabularScanner:
         # --- Step 5: Find HS Code around the footer row ---
         hs_code_text, hs_code_colspan, hs_code_col_idx = None, 1, None
         if not skip_hs_scan:
-            hs_start_row = max(boundaries.header_row + 1, footer_row - BlueprintSchema.FOOTER_HS_SEARCH_WINDOW)
-            hs_end_row = min(worksheet.max_row, footer_row + BlueprintSchema.FOOTER_HS_SEARCH_WINDOW)
+            hs_start_row = max(boundaries.header_row + 1, footer_row - ColumnRegistry.FOOTER_HS_SEARCH_WINDOW)
+            hs_end_row = min(worksheet.max_row, footer_row + ColumnRegistry.FOOTER_HS_SEARCH_WINDOW)
             hs_code_text, hs_code_colspan, hs_code_col_idx = find_footer_hs_code(worksheet, hs_start_row, hs_end_row)
 
         hs_code_col_id = None

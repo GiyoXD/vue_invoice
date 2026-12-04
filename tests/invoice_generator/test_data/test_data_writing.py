@@ -1,19 +1,19 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
-from core.invoice_generator.builders.table.data import DataTableBuilderStyler
+from core.invoice_generator.builders.table.table_grid import TableGrid
+from core.invoice_generator.builders.table.data import TableDataBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_data_table_builder_error_propagation():
     column_mapping = {"col_no": 1, "col_desc": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     # Mock write to raise an exception
     def mock_write(*args, **kwargs):
         raise ValueError("Simulated write error")
     grid.write = mock_write
     
-    builder = DataTableBuilderStyler(
+    builder = TableDataBuilder(
         grid=grid,
         resolved_data={"data_rows": [{"col_no": 1}]}
     )
@@ -24,7 +24,7 @@ def test_data_table_builder_error_propagation():
 def test_data_table_builder_value_conversions():
     column_mapping = {"col_int": 1, "col_float": 2, "col_str": 3, "col_empty": 4}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     resolved_data = {
         "data_rows": [
@@ -37,7 +37,7 @@ def test_data_table_builder_value_conversions():
         ]
     }
     
-    builder = DataTableBuilderStyler(grid, resolved_data)
+    builder = TableDataBuilder(grid, resolved_data)
     builder.build()
     
     # Assert values converted and written correctly
@@ -49,7 +49,7 @@ def test_data_table_builder_value_conversions():
 def test_data_table_builder_missing_col_no_generation():
     column_mapping = {"col_no": 1, "col_desc": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     # row_data only defines col_desc
     resolved_data = {
@@ -59,7 +59,7 @@ def test_data_table_builder_missing_col_no_generation():
         ]
     }
     
-    builder = DataTableBuilderStyler(grid, resolved_data)
+    builder = TableDataBuilder(grid, resolved_data)
     builder.build()
     
     # Assert missing col_no is auto-generated based on loop index + 1

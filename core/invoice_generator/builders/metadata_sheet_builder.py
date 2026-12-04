@@ -6,7 +6,7 @@ from core.models import InvoiceDocument
 
 logger = logging.getLogger(__name__)
 
-class DeepSheetBuilder:
+class MetadataSheetBuilder:
     """
     Builder responsible for creating and populating the hidden 'DeepSheet' 
     which stores metadata for stable referencing in Excel formulas.

@@ -1,7 +1,7 @@
 import json
 import pytest
 from core.database.db_manager import Blueprint, BlueprintTemplate
-from core.invoice_generator.resolvers import InvoiceAssetResolver
+from core.invoice_generator.loaders import BlueprintLoader
 
 def create_db_client(db, customer_code: str, locale: str = "KH"):
     """Helper to create a dummy blueprint in the database."""
@@ -46,7 +46,7 @@ def test_brutal_prefix_overlaps(db):
     """
     Brutal testing for edge cases in prefix matching: hyphens, substrings, numbers, etc.
     """
-    resolver = InvoiceAssetResolver()
+    loader = BlueprintLoader()
     test_codes = ["JLFTLT-VC", "JLFTLT", "JLFT", "JLF", "JLFTLT_INV"]
     
     # Clean up pre-existing records to ensure test isolation
@@ -57,30 +57,30 @@ def test_brutal_prefix_overlaps(db):
         create_db_client(db, code)
 
     # Exact matches should perfectly resolve to their own records
-    assert resolver.resolve_assets_for_input_file("JLFTLT-VC25001.json").config_data["_meta"]["customer"] == "JLFTLT-VC_KH"
-    assert resolver.resolve_assets_for_input_file("JLFTLT25001.json").config_data["_meta"]["customer"] == "JLFTLT_KH"
-    assert resolver.resolve_assets_for_input_file("JLFT25001.json").config_data["_meta"]["customer"] == "JLFT_KH"
-    assert resolver.resolve_assets_for_input_file("JLF25001.json").config_data["_meta"]["customer"] == "JLF_KH"
+    assert loader.load_for_file("JLFTLT-VC25001.json").config_data["_meta"]["customer"] == "JLFTLT-VC_KH"
+    assert loader.load_for_file("JLFTLT25001.json").config_data["_meta"]["customer"] == "JLFTLT_KH"
+    assert loader.load_for_file("JLFT25001.json").config_data["_meta"]["customer"] == "JLFT_KH"
+    assert loader.load_for_file("JLF25001.json").config_data["_meta"]["customer"] == "JLF_KH"
 
     # Removing exact matches should NOT cause fallback to overlapping substrings or other clients
     db.query(Blueprint).filter(Blueprint.customer_code == "JLFTLT").delete()
     db.commit()
-    assert resolver.resolve_assets_for_input_file("JLFTLT25001.json") is None
+    assert loader.load_for_file("JLFTLT25001.json") is None
 
     db.query(Blueprint).filter(Blueprint.customer_code == "JLFT").delete()
     db.commit()
-    assert resolver.resolve_assets_for_input_file("JLFT25001.json") is None
+    assert loader.load_for_file("JLFT25001.json") is None
 
     db.query(Blueprint).filter(Blueprint.customer_code == "JLF").delete()
     db.commit()
-    assert resolver.resolve_assets_for_input_file("JLF25001.json") is None
+    assert loader.load_for_file("JLF25001.json") is None
 
 
 def test_validate_similar_client_prefix_not_overlapse(db):
     """
     Test that sourcing correctly differentiates between similar client prefixes like JLFTLT and JLFTLT-VC.
     """
-    resolver = InvoiceAssetResolver()
+    loader = BlueprintLoader()
     
     # Clean up pre-existing records to ensure test isolation
     db.query(Blueprint).filter(Blueprint.customer_code.in_(["JLFTLT", "JLFTLT-VC"])).delete()
@@ -90,21 +90,21 @@ def test_validate_similar_client_prefix_not_overlapse(db):
     create_db_client(db, "JLFTLT-VC")
     
     # "JLFTLT25001.json" prefix is "JLFTLT", which should not match "JLFTLT-VC"
-    assert resolver.resolve_assets_for_input_file("JLFTLT25001.json") is None
+    assert loader.load_for_file("JLFTLT25001.json") is None
     
     # Create JLFT in DB
     create_db_client(db, "JLFTLT")
     
     # Both should now resolve to their correct folders
-    assert resolver.resolve_assets_for_input_file("JLFTLT-VC25001.json").config_data["_meta"]["customer"] == "JLFTLT-VC_KH"
-    assert resolver.resolve_assets_for_input_file("JLFTLT25001.json").config_data["_meta"]["customer"] == "JLFTLT_KH"
+    assert loader.load_for_file("JLFTLT-VC25001.json").config_data["_meta"]["customer"] == "JLFTLT-VC_KH"
+    assert loader.load_for_file("JLFTLT25001.json").config_data["_meta"]["customer"] == "JLFTLT_KH"
 
 
 def test_differentiate_trailing_hyphen(db):
     """
     Test that sourcing correctly differentiates between prefixes with trailing hyphens (KB-) and those without (KB).
     """
-    resolver = InvoiceAssetResolver()
+    loader = BlueprintLoader()
     
     # Clean up pre-existing KB/KB- clients in seeded db to ensure isolation
     db.query(Blueprint).filter(Blueprint.customer_code.in_(["KB", "KB-"])).delete()
@@ -113,5 +113,5 @@ def test_differentiate_trailing_hyphen(db):
     create_db_client(db, "KB-")
     create_db_client(db, "KB")
     
-    assert resolver.resolve_assets_for_input_file("KB-25001.json").config_data["_meta"]["customer"] == "KB-_KH"
-    assert resolver.resolve_assets_for_input_file("KB25001.json").config_data["_meta"]["customer"] == "KB_KH"
+    assert loader.load_for_file("KB-25001.json").config_data["_meta"]["customer"] == "KB-_KH"
+    assert loader.load_for_file("KB25001.json").config_data["_meta"]["customer"] == "KB_KH"

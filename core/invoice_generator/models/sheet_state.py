@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from openpyxl.utils import get_column_letter
 from core.models.cell import UnitRow, UnitCell
-from ..utils.cell_converter import convert_registry_style_to_cell_style, write_models_to_worksheet
+from ..utils.worksheet_io import convert_registry_style_to_cell_style, write_models_to_worksheet
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +91,8 @@ class SheetLayoutState:
         self.dimension_registry = dimension_registry
         logger.debug(f"SheetLayoutState bound to sheet '{worksheet.title if worksheet else 'None'}' with {len(column_mapping)} column mappings")
 
-    def resolve_column(self, col_id_or_idx: Union[str, int]) -> Optional[int]:
-        """Resolves a column ID or direct index to a physical 1-based index."""
+    def get_column_index(self, col_id_or_idx: Union[str, int]) -> Optional[int]:
+        """Returns physical 1-based column index for a column ID or direct index."""
         if isinstance(col_id_or_idx, int):
             return col_id_or_idx
         return self.column_mapping.get(col_id_or_idx)
@@ -104,7 +104,7 @@ class SheetLayoutState:
 
     def get_sum_formula_for_column(self, col_id_or_idx: Union[str, int]) -> str:
         """Generates a sum formula for the current data range on the target column."""
-        col_idx = self.resolve_column(col_id_or_idx)
+        col_idx = self.get_column_index(col_id_or_idx)
         if not col_idx or not self.current_data_range:
             return ""
         col_letter = get_column_letter(col_idx)
@@ -113,7 +113,7 @@ class SheetLayoutState:
 
     def write_cell(self, row: int, col_id_or_idx: Union[str, int], value: Any, context: str = 'data', apply_border: bool = True):
         """Writes a value and applies StyleRegistry styling to a cell safely."""
-        col_idx = self.resolve_column(col_id_or_idx)
+        col_idx = self.get_column_index(col_id_or_idx)
         if not col_idx or not self.ws:
             return
 
@@ -157,8 +157,8 @@ class SheetLayoutState:
         if not self.ws:
             raise RuntimeError("Cannot merge cells: worksheet is not bound on SheetLayoutState.")
 
-        start_col = self.resolve_column(start_col_id_or_idx)
-        end_col = self.resolve_column(end_col_id_or_idx)
+        start_col = self.get_column_index(start_col_id_or_idx)
+        end_col = self.get_column_index(end_col_id_or_idx)
         if not start_col or not end_col:
             raise ValueError(f"Cannot resolve merge columns: start={start_col_id_or_idx}, end={end_col_id_or_idx}")
 

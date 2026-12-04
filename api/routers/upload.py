@@ -74,15 +74,15 @@ def _build_upload_response(filename: str, json_path: Path, identifier: str) -> d
     default_inv_no = Path(filename).stem
     
     # === CHECK ASSET AVAILABILITY ===
-    from core.invoice_generator.resolvers import InvoiceAssetResolver
+    from core.invoice_generator.loaders import BlueprintLoader
     
-    resolver = InvoiceAssetResolver(
+    loader = BlueprintLoader(
         base_config_dir=sys_config.registry_dir,
         base_template_dir=sys_config.templates_dir
     )
     
-    assets = resolver.resolve_assets_for_input_file(str(json_path))
-    variants = resolver.resolve_all_variants(str(json_path))
+    assets = loader.load_for_file(str(json_path))
+    variants = loader.load_all_variants(str(json_path))
     
     asset_status = {
         "ready": assets is not None,

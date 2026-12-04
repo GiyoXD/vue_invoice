@@ -13,13 +13,13 @@ from openpyxl.cell.cell import MergedCell
 
 logger = logging.getLogger(__name__)
 
-class ExcelTemplateSanitizer:
-    """Cleans (sanitizes) raw Excel files to create reusable templates."""
+class TemplateCleaner:
+    """Cleans raw Excel files to create reusable templates."""
 
     def __init__(self):
         self.logger = logging.getLogger(self.__class__.__name__)
 
-    def sanitize_template(self, workbook: openpyxl.Workbook, analyzed_sheet_names: List[str]) -> openpyxl.Workbook:
+    def clean_template(self, workbook: openpyxl.Workbook, analyzed_sheet_names: List[str]) -> openpyxl.Workbook:
         """
         Clean the provided workbook by removing/clearing analyzed sheets.
         

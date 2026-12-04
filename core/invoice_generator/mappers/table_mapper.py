@@ -1,10 +1,10 @@
 import logging
 from typing import Any, Dict, List, Optional, Union, Tuple
 
-from .models import ResolvedTableData, ResolvedTableFooter, MappingContext, InvoiceMode
+from .models import MappedTableData, MappedTableFooter, MappingContext, InvoiceMode
 from .binding import TableBinding
 from core.models import InvoiceDocument
-from core.invoice_generator.models.config.layout import SheetLayoutModel
+from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class TableDataMapper:
         
         if self.sheet_layout:
             active_columns, column_map, column_id_map, _ = (
-                self.sheet_layout.structure.resolve_mappings(
+                self.sheet_layout.structure.build_column_layout(
                     DAF_mode=self.mode.DAF_mode,
                     custom_mode=self.mode.custom_mode
                 )
@@ -48,8 +48,8 @@ class TableDataMapper:
             self.column_map = column_map
             self.parent_column_ids = [col.id for col in active_columns if col.children]
     
-    def resolve(self) -> ResolvedTableData:
-        """Main resolution method - transforms raw data into clean ResolvedTableData."""
+    def map(self) -> MappedTableData:
+        """Main mapping method - transforms raw data into clean MappedTableData."""
         from .transforms import transform_table_data
 
         target_columns = [col for col in self.column_id_map if col not in self.parent_column_ids]
@@ -80,12 +80,12 @@ class TableDataMapper:
             "weight_summary": weight_summary,
             "pallet_summary_total": pallet_summary_total,
         })
-        resolved_footer = ResolvedTableFooter(**footer_kwargs)
+        mapped_footer = MappedTableFooter(**footer_kwargs)
 
-        return ResolvedTableData(
+        return MappedTableData(
             data_rows=data_rows,
             num_data_rows=num_data_rows,
-            footer=resolved_footer
+            footer=mapped_footer
         )
 
 
@@ -158,8 +158,8 @@ class TableFooterMapper:
             pricing_basis=self.mode.pricing_basis
         )
 
-    def resolve(self, data_rows: Optional[List[Dict[str, Any]]] = None, num_data_rows: int = 0) -> ResolvedTableFooter:
-        """Resolves summary totals."""
+    def map(self, data_rows: Optional[List[Dict[str, Any]]] = None, num_data_rows: int = 0) -> MappedTableFooter:
+        """Maps summary totals."""
         leather_summary, weight_summary, pallet_summary_total = extract_summaries(
             data_source=self.data_source,
             footer_data=self.footer_data,
@@ -179,7 +179,7 @@ class TableFooterMapper:
             "weight_summary": weight_summary,
             "pallet_summary_total": pallet_summary_total,
         })
-        return ResolvedTableFooter(**footer_kwargs)
+        return MappedTableFooter(**footer_kwargs)
 
     @staticmethod
     def create_from_bundles(
@@ -198,7 +198,7 @@ class TableFooterMapper:
         return TableFooterMapper(binding=binding)
 
 
-def resolve_flat_footer_payload(
+def build_flat_footer_payload(
     raw_dict: Optional[Dict[str, Any]] = None,
     footer_data_model: Optional[Any] = None
 ) -> Dict[str, Any]:
@@ -212,11 +212,11 @@ def resolve_flat_footer_payload(
     return raw
 
 
-def resolve_summary_payload(
+def build_summary_payload(
     invoice_data: Optional[Union[InvoiceDocument, Dict[str, Any]]] = None,
     footer_data_model: Optional[Any] = None
 ) -> Dict[str, Any]:
-    """Resolves structured summary payload for summary sections."""
+    """Builds structured summary payload for summary sections."""
     if isinstance(invoice_data, InvoiceDocument):
         footer_dict = invoice_data.footer_data.model_dump() if invoice_data.footer_data else {}
     elif isinstance(invoice_data, dict):
@@ -226,7 +226,7 @@ def resolve_summary_payload(
 
     raw_grand_total = footer_dict.get('grand_total') or {}
 
-    grand_total_target = resolve_flat_footer_payload(raw_grand_total, footer_data_model)
+    grand_total_target = build_flat_footer_payload(raw_grand_total, footer_data_model)
 
     net_val = raw_grand_total.get('col_net')
     gross_val = raw_grand_total.get('col_gross')
@@ -270,6 +270,6 @@ __all__ = [
     "TableDataMapper",
     "TableFooterMapper",
     "extract_summaries",
-    "resolve_flat_footer_payload",
-    "resolve_summary_payload",
+    "build_flat_footer_payload",
+    "build_summary_payload",
 ]

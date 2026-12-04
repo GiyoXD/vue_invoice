@@ -4,7 +4,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.utils import get_column_letter
 from core.models.template_document import TemplateLayout
 from core.models.cell import UnitRow, UnitCell, TemplateMerge
-from core.invoice_generator.utils.cell_converter import apply_cell_style
+from core.invoice_generator.utils.worksheet_io import apply_cell_style
 from core.invoice_generator.utils.formula_formatter import shift_formula_coordinates
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ def _max_row_offset(rows: List[UnitRow]) -> int:
     )
 
 
-class JsonTemplateStateBuilder:
+class TemplateRestorer:
     """
     Reconstructs Excel template state (headers, footers, styles, merges, dimensions)
     from a parsed TemplateLayout model onto an OpenPyXL worksheet.
@@ -107,7 +107,7 @@ class JsonTemplateStateBuilder:
                         )
                         if not merged:
                             raise RuntimeError(
-                                f"[JsonTemplateStateBuilder] Merge blocked/failed for {merge_range_str} on '{ws.title}'."
+                                f"[TemplateRestorer] Merge blocked/failed for {merge_range_str} on '{ws.title}'."
                             )
                         if hasattr(layout_state, "record_restored_cell"):
                             layout_state.record_restored_cell(end_row_merge, cell.merge.max_col)
@@ -126,7 +126,7 @@ class JsonTemplateStateBuilder:
                                 break
                                 
                         if overlap:
-                            raise RuntimeError(f"[JsonTemplateStateBuilder] Overlapping merge conflict for {merge_range_str} on '{ws.title}'.")
+                            raise RuntimeError(f"[TemplateRestorer] Overlapping merge conflict for {merge_range_str} on '{ws.title}'.")
                         ws.merge_cells(merge_range_str)
 
     # --- Public API (thin wrappers) ---
@@ -139,7 +139,7 @@ class JsonTemplateStateBuilder:
         column_index_mapping: Optional[Dict[int, Optional[int]]] = None,
     ):
         """Restores ONLY the header to a worksheet."""
-        logger.debug(f"[JsonTemplateStateBuilder] Restoring Header to '{target_worksheet.title}' (mode={mode})")
+        logger.debug(f"[TemplateRestorer] Restoring Header to '{target_worksheet.title}' (mode={mode})")
 
         rows = self.layout_obj.header_rows
         if column_index_mapping:
@@ -156,10 +156,10 @@ class JsonTemplateStateBuilder:
         column_index_mapping: Optional[Dict[int, Optional[int]]] = None,
     ):
         """Restores the template footer content at a specific starting row."""
-        logger.debug(f"[JsonTemplateStateBuilder] Restoring Footer to '{target_worksheet.title}' at row {footer_start_row} (mode={mode})")
+        logger.debug(f"[TemplateRestorer] Restoring Footer to '{target_worksheet.title}' at row {footer_start_row} (mode={mode})")
 
         if not self.layout_obj.footer_rows:
-            logger.warning(f"[JsonTemplateStateBuilder] Template footer rows is empty for '{target_worksheet.title}'.")
+            logger.warning(f"[TemplateRestorer] Template footer rows is empty for '{target_worksheet.title}'.")
             return
 
         rows = self.layout_obj.footer_rows

@@ -19,11 +19,11 @@ import openpyxl
 from core.utils.clock import timestamp as ict_timestamp
 from core.utils.loop_profiler import loop_profiler
 
-from .internal.scanner import WorkbookManager, TemplateAnalysisResult
-from .internal.builder import ConfigBuilder
-from .internal.validator import ConfigValidator
-from .internal.sanitizer import ExcelTemplateSanitizer
-from .schema import BlueprintSchema
+from .internal.scanner import WorkbookScanner, TemplateAnalysisResult
+from .internal.builder import BlueprintBuilder
+from .internal.validator import BlueprintValidator
+from .internal.template_cleaner import TemplateCleaner
+from .column_registry import ColumnRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,9 @@ class BlueprintGenerator:
 
     def __init__(self):
         """Initialize the generator."""
-        self.scanner = WorkbookManager()
-        self.builder = ConfigBuilder()
-        self.validator = ConfigValidator()
+        self.scanner = WorkbookScanner()
+        self.builder = BlueprintBuilder()
+        self.validator = BlueprintValidator()
 
         # Set Logger
         self.logger = logging.getLogger(self.__class__.__name__)
@@ -74,7 +74,7 @@ class BlueprintGenerator:
              raise FileNotFoundError(f"Template not found: {template_path}")
              
         mapping_config = self._prepare_mapping_config(None, ignore_missing_description)
-        BlueprintSchema.load_dynamic_columns(mapping_config)
+        ColumnRegistry.load_dynamic_columns(mapping_config)
         
         analysis = self.scanner.scan_template(str(path), mapping_config=mapping_config)
         result = json.dumps(analysis.to_legacy_dict(), indent=2, ensure_ascii=False)
@@ -107,7 +107,7 @@ class BlueprintGenerator:
         
         # Step 1: Prepare mapping config and scan
         mapping_config = self._prepare_mapping_config(options.runtime_mappings, options.ignore_missing_description)
-        BlueprintSchema.load_dynamic_columns(mapping_config)
+        ColumnRegistry.load_dynamic_columns(mapping_config)
         
         self.logger.info("Scanning template structure...")
         analysis = self.scanner.scan_template(str(path), mapping_config=mapping_config, workbook=wb)
@@ -245,8 +245,8 @@ class BlueprintGenerator:
             else:
                 self.logger.warning(f"  Missing static layout for sheet: {sheet_analysis.name}")
 
-        sanitizer = ExcelTemplateSanitizer()
-        cleaned_wb = sanitizer.sanitize_template(wb, [sheet.name for sheet in analysis.sheets])
+        cleaner = TemplateCleaner()
+        cleaned_wb = cleaner.clean_template(wb, [sheet.name for sheet in analysis.sheets])
 
         preserved_notes = self._merge_existing_overrides(layouts, existing_template_json)
 

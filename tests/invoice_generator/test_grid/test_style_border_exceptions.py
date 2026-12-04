@@ -3,13 +3,13 @@ import json
 from pathlib import Path
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.styling.border_resolver import BorderResolver
+from core.invoice_generator.styling.border_styler import BorderStyler
 from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.models.cell import BorderStyle
 
 def test_border_exceptions_resolved_correctly(tmp_path):
     """Border exceptions from global defaults are merged into column configs
-    and correctly used by BorderResolver (not StyleRegistry)."""
+    and correctly used by BorderStyler (not StyleRegistry)."""
     config_data = {
         "_meta": {"config_version": "2.2_strict_mode"},
         "processing": {"Invoice": "aggregation"},
@@ -56,7 +56,7 @@ def test_border_exceptions_resolved_correctly(tmp_path):
     style = registry.get_style("col_static", context="data")
     assert "border_style" not in style
     
-    # 3. BorderResolver correctly applies the column override
+    # 3. BorderStyler correctly applies the column override
     grid = TableGrid(column_mapping={"col_static": 1, "col_qty": 2}, style_registry=registry)
     grid.set_start_row(1)
     grid.mark_section_start("data")
@@ -65,7 +65,7 @@ def test_border_exceptions_resolved_correctly(tmp_path):
     grid.advance_row(1)
     grid.mark_section_end("data")
     
-    resolver = BorderResolver(
+    resolver = BorderStyler(
         default_border="full_grid",
         column_overrides={"col_static": "sides_only"}
     )

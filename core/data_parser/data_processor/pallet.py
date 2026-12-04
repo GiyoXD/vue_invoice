@@ -84,7 +84,7 @@ def normalize_pallet_count(table_data: List[RawInvoiceRow]) -> List[RawInvoiceRo
     return table_data
 
 
-def format_pallet_counts_to_xy(
+def format_pallet_ranges(
     processed_tables: List[List[RawInvoiceRow]],
     total_pallets: int
 ) -> None:

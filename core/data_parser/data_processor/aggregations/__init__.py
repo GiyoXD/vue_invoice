@@ -9,9 +9,9 @@ from .reducers import (
     first_non_empty_reducer,
     first_value_reducer,
 )
-from .footers import calculate_footer_totals
-from .serializer import format_aggregation_as_list
-from .aggregations import (
+from .row_totals import calculate_footer_totals
+from .list_formatter import format_aggregation_as_list
+from .strategies import (
     finalize_standard_aggregation,
     finalize_item_merged_aggregation,
     aggregate_standard_by_po_item_price,
@@ -22,9 +22,9 @@ from .aggregations import (
     execute_strategy,
 )
 from .daf import (
-    perform_DAF_compounding,
-    DAFCompoundingResult,
-    FinalDAFResultType,
+    build_daf_groups,
+    DafGroupResult,
+    DafGroupList,
 )
 from .schema import (
     INVOICE_LINE_ITEM_COLUMNS,
@@ -46,7 +46,7 @@ def derive_views_from_standard(
     cust_list = format_aggregation_as_list(cust_map)
     pallets_list = [r.model_dump() if isinstance(r, BaseModel) else dict(r) for r in std_list]
 
-    daf_list = perform_DAF_compounding(
+    daf_list = build_daf_groups(
         cust_list,
         chunk_size=chunk_size,
         item_separator=item_separator,
@@ -94,8 +94,6 @@ def build_aggregations(
     )
 
 
-run_aggregation_pipeline = build_aggregations
-
 __all__ = [
     "Aggregator",
     "int_sum_reducer",
@@ -111,13 +109,12 @@ __all__ = [
     "aggregate_by_item_merge_po",
     "calculate_leather_summary",
     "aggregate_per_po_with_pallets",
-    "perform_DAF_compounding",
-    "DAFCompoundingResult",
-    "FinalDAFResultType",
+    "build_daf_groups",
+    "DafGroupResult",
+    "DafGroupList",
     "build_aggregations",
     "execute_strategy",
     "derive_views_from_standard",
-    "run_aggregation_pipeline",
     "INVOICE_LINE_ITEM_COLUMNS",
     "INVOICE_FOOTER_COLUMNS",
 ]

@@ -3,7 +3,7 @@ from sqlalchemy import text
 import core.database.db_manager as db_manager
 import core.database.repositories.global_map_repository as global_map_repo
 import core.database.session as db_session
-from core.blueprint_generator.schema import BlueprintSchema
+from core.blueprint_generator.column_registry import ColumnRegistry
 from core.data_parser.config import TARGET_HEADERS_MAP
 from core.database.models.system import SystemSetting
 from core.services.mapping_service import MappingService
@@ -55,9 +55,9 @@ def test_db_fixture_restores_global_mapping_state_write(db):
     service = MappingService(db)
     service.update_mappings("shipping_header_map", {"col_po": {"keywords": ["__fixture_zombie_kw__"]}})
     assert "__fixture_zombie_kw__" in TARGET_HEADERS_MAP.get("col_po", [])
-    assert "__fixture_zombie_kw__" in BlueprintSchema.COLUMNS["col_po"].keywords
+    assert "__fixture_zombie_kw__" in ColumnRegistry.COLUMNS["col_po"].keywords
 
 
 def test_db_fixture_restores_global_mapping_state_verify():
     assert "__fixture_zombie_kw__" not in TARGET_HEADERS_MAP.get("col_po", [])
-    assert "__fixture_zombie_kw__" not in BlueprintSchema.COLUMNS["col_po"].keywords
+    assert "__fixture_zombie_kw__" not in ColumnRegistry.COLUMNS["col_po"].keywords

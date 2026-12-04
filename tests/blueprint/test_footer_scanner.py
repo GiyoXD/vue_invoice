@@ -22,7 +22,7 @@ class MockColumnInfo:
     colspan: int = 1
 
 
-from core.blueprint_generator.internal.scanner.tabular_scanner import (
+from core.blueprint_generator.internal.scanner.table_scanner import (
     find_column_id_by_index,
 )
 from core.blueprint_generator.utils.content_extractor import (
@@ -311,8 +311,8 @@ class TestFindHsCode(unittest.TestCase):
 
 
 
-class TestWorkbookManagerHsCode(unittest.TestCase):
-    """Tests that WorkbookManager scans HS codes for different sheets separately."""
+class TestWorkbookScannerHsCode(unittest.TestCase):
+    """Tests that WorkbookScanner scans HS codes for different sheets separately."""
 
     def setUp(self):
         self.mapping_config = {
@@ -322,7 +322,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         }
 
     def test_scans_separate_hs_codes_per_sheet(self):
-        from core.blueprint_generator.internal.scanner import WorkbookManager
+        from core.blueprint_generator.internal.scanner import WorkbookScanner
         
         wb = MagicMock()
         wb.sheetnames = ["Invoice", "PL"]
@@ -345,7 +345,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
             raise KeyError(name)
         wb.__getitem__.side_effect = mock_getitem
  
-        scanner = WorkbookManager()
+        scanner = WorkbookScanner()
         result = scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         
         self.assertEqual(len(result.sheets), 2)
@@ -361,7 +361,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         self.assertEqual(sheet2_analysis.footer_info.hs_code_colspan, 3)
 
     def test_missing_description_raises_error(self):
-        from core.blueprint_generator.internal.scanner import WorkbookManager
+        from core.blueprint_generator.internal.scanner import WorkbookScanner
         wb = MagicMock()
         wb.sheetnames = ["Invoice"]
         
@@ -372,13 +372,13 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         ws1 = make_mock_worksheet(sheet1_values, sheet_name="Invoice")
         wb.__getitem__.return_value = ws1
 
-        scanner = WorkbookManager()
+        scanner = WorkbookScanner()
         with self.assertRaises(ValueError) as ctx:
             scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         self.assertIn("Missing Description Fallback", str(ctx.exception))
 
     def test_missing_description_ignored_by_config(self):
-        from core.blueprint_generator.internal.scanner import WorkbookManager
+        from core.blueprint_generator.internal.scanner import WorkbookScanner
         wb = MagicMock()
         wb.sheetnames = ["Invoice"]
         
@@ -389,7 +389,7 @@ class TestWorkbookManagerHsCode(unittest.TestCase):
         ws1 = make_mock_worksheet(sheet1_values, sheet_name="Invoice")
         wb.__getitem__.return_value = ws1
 
-        scanner = WorkbookManager()
+        scanner = WorkbookScanner()
         custom_mapping = self.mapping_config.copy()
         custom_mapping["ignore_missing_description"] = True
         
@@ -461,11 +461,11 @@ class TestExtractStaticColumnValues(unittest.TestCase):
         self.assertEqual(lines, ["Line 1", "Line 2"])
 
 
-class TestExcelTemplateSanitizer(unittest.TestCase):
-    """Tests for ExcelTemplateSanitizer sheet deletion and leak prevention."""
+class TestTemplateCleaner(unittest.TestCase):
+    """Tests for TemplateCleaner sheet deletion and leak prevention."""
 
     def test_sanitize_keeps_at_least_one_sheet_and_clears_it(self):
-        from core.blueprint_generator.internal.sanitizer import ExcelTemplateSanitizer
+        from core.blueprint_generator.internal.template_cleaner import TemplateCleaner
         from core.blueprint_generator.internal.scanner import TemplateAnalysisResult, SheetAnalysis
         import openpyxl
 
@@ -479,8 +479,8 @@ class TestExcelTemplateSanitizer(unittest.TestCase):
         ws2.merge_cells("B1:C2")
         ws2["B1"] = "Merged Secret Data"
 
-        sanitizer = ExcelTemplateSanitizer()
-        cleaned_wb = sanitizer.sanitize_template(wb, ["Sheet1", "Sheet2"])
+        sanitizer = TemplateCleaner()
+        cleaned_wb = sanitizer.clean_template(wb, ["Sheet1", "Sheet2"])
 
         self.assertEqual(len(cleaned_wb.sheetnames), 1)
         remaining_sheet_name = cleaned_wb.sheetnames[0]
@@ -489,8 +489,8 @@ class TestExcelTemplateSanitizer(unittest.TestCase):
         self.assertIsNone(remaining_ws["B1"].value)
 
 
-class TestWorkbookManagerSheetClassification(unittest.TestCase):
-    """Tests that WorkbookManager correctly classifies sheets including Summary Packing List."""
+class TestWorkbookScannerSheetClassification(unittest.TestCase):
+    """Tests that WorkbookScanner correctly classifies sheets including Summary Packing List."""
 
     def setUp(self):
         self.mapping_config = {
@@ -506,7 +506,7 @@ class TestWorkbookManagerSheetClassification(unittest.TestCase):
         }
 
     def test_classifies_summary_packing_list_correctly(self):
-        from core.blueprint_generator.internal.scanner import WorkbookManager
+        from core.blueprint_generator.internal.scanner import WorkbookScanner
         
         wb = MagicMock()
         wb.sheetnames = ["Invoice", "PL", "Summary Packing List"]
@@ -527,7 +527,7 @@ class TestWorkbookManagerSheetClassification(unittest.TestCase):
             raise KeyError(name)
         wb.__getitem__.side_effect = mock_getitem
         
-        scanner = WorkbookManager()
+        scanner = WorkbookScanner()
         result = scanner.scan_template(SAMPLE_SHIPPING_LIST, self.mapping_config, workbook=wb)
         
         self.assertEqual(len(result.sheets), 3)
@@ -542,7 +542,7 @@ class TestBoundaryDetectorFooter(unittest.TestCase):
     """Tests for BoundaryDetector footer/boundary resolution logic."""
 
     def setUp(self):
-        from core.blueprint_generator.internal.scanner.header_detector import BoundaryDetector
+        from core.blueprint_generator.internal.scanner.boundary_detector import BoundaryDetector
         self.detector = BoundaryDetector()
         self.mapping_config = {
             "footer_label_mappings": {

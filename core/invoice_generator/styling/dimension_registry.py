@@ -2,7 +2,7 @@
 Dimension Registry - Row Height Lookup by Context
 
 Provides row height values based on row context (header, data, footer).
-Column widths are handled separately by LayoutBuilder reading from styling_config.
+Column widths are handled separately by TableCoordinator reading from styling_config.
 
 Pattern:
     registry = DimensionRegistry(sheet_config)
@@ -24,7 +24,7 @@ class DimensionRegistry:
     Row height lookup by context (header, data, footer).
 
     This is intentionally minimal. Column widths are a sheet-level property
-    handled by LayoutBuilder, not by the grid or dimension registry.
+    handled by TableCoordinator, not by the grid or dimension registry.
 
     Usage:
         registry = DimensionRegistry(sheet_config)

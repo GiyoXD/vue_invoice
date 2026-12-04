@@ -2,9 +2,9 @@ import logging
 import traceback
 from typing import Any, Dict, Optional, List
 
-from core.invoice_generator.models.config.layout import FooterConfigModel
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
 from .base import TableSectionBuilder
-from .table_grid import Grid
+from .table_grid import TableGrid
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ class TableFooterBuilder(TableSectionBuilder):
     
     def __init__(
         self,
-        grid: Grid,
+        grid: TableGrid,
         footer_config: Optional[FooterConfigModel] = None,
         payload: Optional[Dict[str, Any]] = None,
         sum_ranges: Optional[List[tuple]] = None,

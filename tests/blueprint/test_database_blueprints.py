@@ -5,7 +5,7 @@ import pytest
 from pathlib import Path
 from typing import List, Optional
 from core.database.db_manager import Blueprint, BlueprintTemplate
-from core.invoice_generator.resolvers import InvoiceAssetResolver
+from core.invoice_generator.loaders import BlueprintLoader
 from core.system_config import sys_config
 
 def test_database_blueprint_resolution(db):
@@ -51,14 +51,14 @@ def test_database_blueprint_resolution(db):
     db.commit()
     
     try:
-        # 3. Use InvoiceAssetResolver with default bundled directory to trigger database lookup
-        resolver = InvoiceAssetResolver(
+        # 3. Use BlueprintLoader with default bundled directory to trigger database lookup
+        loader = BlueprintLoader(
             base_config_dir=sys_config.bundled_dir,
             base_template_dir=sys_config.bundled_dir
         )
         
-        # 4. Resolve assets
-        assets = resolver.resolve_assets_for_input_file("DBTEST25058.json")
+        # 4. Load blueprint assets
+        assets = loader.load_for_file("DBTEST25058.json")
         
         # 5. Verify assertions
         assert assets is not None, "Failed to resolve assets from database."
@@ -69,7 +69,7 @@ def test_database_blueprint_resolution(db):
         assert assets.config_data["_meta"]["description"] == "Mock Database Config for Testing"
         assert assets.template_xlsx_bytes == mock_xlsx_bytes
             
-        variants = resolver.resolve_all_variants("DBTEST25058.json")
+        variants = loader.load_all_variants("DBTEST25058.json")
         assert len(variants) == 1
         assert variants[0]["suffix"] == "_KH"
         assert variants[0]["config_data"] is not None
@@ -196,7 +196,7 @@ def test_blueprint_repository_direct_methods(db):
 
 def test_resolver_with_mock_repository():
     """
-    Test InvoiceAssetResolver with a mock repository, proving it is decoupled
+    Test BlueprintLoader with a mock repository, proving it is decoupled
     and can run without an active SQLite database connection.
     """
     from core.database.db_manager import Blueprint, BlueprintTemplate
@@ -226,19 +226,19 @@ def test_resolver_with_mock_repository():
                 return [self.mock_blueprint]
             return []
 
-    # Instantiate resolver passing the Mock repository
+    # Instantiate loader passing the Mock repository
     mock_repo = MockBlueprintRepository()
-    resolver = InvoiceAssetResolver(repository=mock_repo)
+    loader = BlueprintLoader(repository=mock_repo)
     
-    # Resolve assets (should match MOCKCUST)
-    assets = resolver.resolve_assets_for_input_file("MOCKCUST25001.json")
+    # Load assets (should match MOCKCUST)
+    assets = loader.load_for_file("MOCKCUST25001.json")
     
     assert assets is not None
     assert assets.config_data["_meta"]["customer"] == "MOCKCUST_KH"
     assert assets.template_xlsx_bytes == b"MockData"
     
-    # Resolve variants
-    variants = resolver.resolve_all_variants("MOCKCUST25001.json")
+    # Load variants
+    variants = loader.load_all_variants("MOCKCUST25001.json")
     assert len(variants) == 1
     assert variants[0]["suffix"] == "_KH"
     assert variants[0]["config_data"]["_meta"]["customer"] == "MOCKCUST_KH"
@@ -761,11 +761,11 @@ def test_mapping_shared_keywords_and_reassignment(db):
 
 def test_in_memory_state_reload_purges_zombies(db):
     """
-    Verify TARGET_HEADERS_MAP and BlueprintSchema in-memory states are purged of old/zombie aliases after mapping update.
+    Verify TARGET_HEADERS_MAP and ColumnRegistry in-memory states are purged of old/zombie aliases after mapping update.
     """
     from core.services.mapping_service import MappingService
     from core.data_parser.config import TARGET_HEADERS_MAP
-    from core.blueprint_generator.schema import BlueprintSchema
+    from core.blueprint_generator.column_registry import ColumnRegistry
     from core.database.db_manager import (
         GlobalMapColumn, GlobalMapColumnKeyword, GlobalMapHeaderTextMapping
     )
@@ -784,7 +784,7 @@ def test_in_memory_state_reload_purges_zombies(db):
     # Verify initial in-memory state
     assert "OLD_PO_ALIAS" in TARGET_HEADERS_MAP.get("col_po", [])
     assert "old_kw_po" in TARGET_HEADERS_MAP.get("col_po", [])
-    assert "old_kw_po" in BlueprintSchema.COLUMNS["col_po"].keywords
+    assert "old_kw_po" in ColumnRegistry.COLUMNS["col_po"].keywords
 
     # Step 2: Replace mappings completely with new aliases/keywords
     service.update_mappings("header_text_mappings", {"NEW_PO_ALIAS": "col_po"})
@@ -797,9 +797,9 @@ def test_in_memory_state_reload_purges_zombies(db):
     assert "NEW_PO_ALIAS" in po_headers
     assert "new_kw_po" in po_headers
 
-    # Verify BlueprintSchema is also reloaded without zombie keywords
-    assert "old_kw_po" not in BlueprintSchema.COLUMNS["col_po"].keywords
-    assert "new_kw_po" in BlueprintSchema.COLUMNS["col_po"].keywords
+    # Verify ColumnRegistry is also reloaded without zombie keywords
+    assert "old_kw_po" not in ColumnRegistry.COLUMNS["col_po"].keywords
+    assert "new_kw_po" in ColumnRegistry.COLUMNS["col_po"].keywords
 
 
 def test_save_global_mapping_config_fails_fast_on_nested_mappings(db):

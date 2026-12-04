@@ -1,6 +1,6 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
-from core.invoice_generator.builders.table.data import DataTableBuilderStyler
+from core.invoice_generator.builders.table.table_grid import TableGrid
+from core.invoice_generator.builders.table.data import TableDataBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_data_table_builder_parent_no_horizontal_merge():
@@ -18,7 +18,7 @@ def test_data_table_builder_parent_no_horizontal_merge():
     }
     
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry, column_colspan=column_colspan)
+    grid = TableGrid(column_mapping, style_registry, column_colspan=column_colspan)
     
     resolved_data = {
         "data_rows": [
@@ -30,7 +30,7 @@ def test_data_table_builder_parent_no_horizontal_merge():
         ]
     }
     
-    builder = DataTableBuilderStyler(
+    builder = TableDataBuilder(
         grid=grid,
         resolved_data=resolved_data
     )
@@ -47,7 +47,7 @@ def test_data_table_builder_parent_no_horizontal_merge():
 def test_data_table_builder_vertical_merge_consecutive():
     column_mapping = {"col_po": 1, "col_qty": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     resolved_data = {
         "data_rows": [
@@ -57,7 +57,7 @@ def test_data_table_builder_vertical_merge_consecutive():
         ]
     }
     
-    builder = DataTableBuilderStyler(
+    builder = TableDataBuilder(
         grid=grid,
         resolved_data=resolved_data
     )
@@ -78,7 +78,7 @@ def test_data_table_builder_vertical_merge_consecutive():
 def test_data_table_builder_vertical_merge_skip_int():
     column_mapping = {"col_num": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     resolved_data = {
         "data_rows": [
@@ -87,7 +87,7 @@ def test_data_table_builder_vertical_merge_skip_int():
         ]
     }
     
-    builder = DataTableBuilderStyler(
+    builder = TableDataBuilder(
         grid=grid,
         resolved_data=resolved_data
     )
@@ -99,7 +99,7 @@ def test_data_table_builder_vertical_merge_skip_int():
 
 
 def test_apply_vertical_merges():
-    from core.invoice_generator.utils.merge_transformer import apply_vertical_merges
+    from core.invoice_generator.utils.row_merges import apply_vertical_merges
     
     # Test merging of description (when uniform) and pallet numbers
     rows = [
@@ -142,7 +142,7 @@ def test_data_table_builder_parent_logical_keys_no_overwrite():
     }
     
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry, column_colspan=column_colspan)
+    grid = TableGrid(column_mapping, style_registry, column_colspan=column_colspan)
     
     resolved_data = {
         "data_rows": [
@@ -154,7 +154,7 @@ def test_data_table_builder_parent_logical_keys_no_overwrite():
         ]
     }
     
-    builder = DataTableBuilderStyler(
+    builder = TableDataBuilder(
         grid=grid,
         resolved_data=resolved_data,
         parent_column_ids=["col_qty_header"]

@@ -1,11 +1,11 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_resolve_column_by_logical_id():
     column_mapping = {"col_a": 1, "col_b": 4}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     assert grid.get_column_index("col_a") == 1
     assert grid.get_column_index("col_b") == 4
@@ -15,7 +15,7 @@ def test_resolve_column_by_logical_id():
 def test_resolve_column_by_integer_and_string_integer():
     column_mapping = {"col_a": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     # Integer inputs should resolve directly
     assert grid.get_column_index(5) == 5
@@ -28,7 +28,7 @@ def test_resolve_column_by_integer_and_string_integer():
 def test_resolve_column_not_found():
     column_mapping = {"col_a": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     with pytest.raises(ValueError, match="Column ID 'col_invalid' not found in grid mapping"):
         grid.get_column_index("col_invalid")

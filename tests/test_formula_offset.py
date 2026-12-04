@@ -4,7 +4,7 @@ import openpyxl
 
 from core.invoice_generator.utils.formula_formatter import shift_formula_coordinates
 from core.models.template_document import TemplateLayout
-from core.invoice_generator.builders.json_template_builder import JsonTemplateStateBuilder
+from core.invoice_generator.builders.template_restorer import TemplateRestorer
 from core.models.cell import UnitRow, UnitCell
 
 
@@ -315,7 +315,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
+        builder = TemplateRestorer(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -357,7 +357,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
+        builder = TemplateRestorer(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -393,7 +393,7 @@ class TestRestoreFooterRowOffset:
             # No original_footer_start_row
         }
 
-        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
+        builder = TemplateRestorer(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -429,7 +429,7 @@ class TestRestoreFooterRowOffset:
             "original_footer_start_row": 15
         }
 
-        builder = JsonTemplateStateBuilder(TemplateLayout.model_validate(layout_dict))
+        builder = TemplateRestorer(TemplateLayout.model_validate(layout_dict))
         wb = openpyxl.Workbook()
         ws = wb.active
 
@@ -442,15 +442,15 @@ class TestRestoreFooterRowOffset:
         assert ws.cell(row=15, column=1).value == "=SUM(D16:D20)"
 
 
-class TestTemplateScannerFooterEndRow:
-    """Tests for TemplateScanner using footer_end_row for original_footer_start_row and footer rows."""
+class TestStaticZoneScannerFooterEndRow:
+    """Tests for StaticZoneScanner using footer_end_row for original_footer_start_row and footer rows."""
 
     def test_scanner_uses_footer_end_row_when_present(self):
-        """TemplateScanner.scan_static_content should use footer_end_row + 1 if available."""
-        from core.blueprint_generator.internal.scanner.template_scanner import TemplateScanner
+        """StaticZoneScanner.scan_static_content should use footer_end_row + 1 if available."""
+        from core.blueprint_generator.internal.scanner.static_zone_scanner import StaticZoneScanner
         from core.blueprint_generator.internal.scanner.models import ZoneBoundaries
 
-        scanner = TemplateScanner()
+        scanner = StaticZoneScanner()
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.cell(row=26, column=1, value="Footer Content")
@@ -469,10 +469,10 @@ class TestTemplateScannerFooterEndRow:
 
     def test_capture_footer_rows_directly_relative_index_zero(self):
         """_capture_footer_rows directly without mocking verifies rel_r for the first footer row is 0."""
-        from core.blueprint_generator.internal.scanner.template_scanner import TemplateScanner
+        from core.blueprint_generator.internal.scanner.static_zone_scanner import StaticZoneScanner
         from core.blueprint_generator.internal.scanner.models import ZoneBoundaries
 
-        scanner = TemplateScanner()
+        scanner = StaticZoneScanner()
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.cell(row=26, column=1, value="Footer Row 1 (Note)")

@@ -1,11 +1,11 @@
 import pytest
 from openpyxl import Workbook
 from core.invoice_generator.builders.table.builder import TableBuilder, TableBuilderConfig
-from core.invoice_generator.models.config.layout import SheetLayoutModel
+from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
 from core.invoice_generator.models.config.styling import SheetStylingModel
-from core.invoice_generator.mappers import ResolvedTableData
+from core.invoice_generator.mappers import MappedTableData
 
-def test_resolve_columns_packing_list():
+def test_get_active_columns_packing_list():
     wb = Workbook()
     ws = wb.active
     
@@ -72,7 +72,7 @@ def test_resolve_columns_packing_list():
     
     # Resolve and attach layout mapping properties
     active_columns, column_index_mapping, column_mapping, column_colspan = (
-        sheet_layout.structure.resolve_mappings(DAF_mode=False, custom_mode=False)
+        sheet_layout.structure.build_column_layout(DAF_mode=False, custom_mode=False)
     )
     sheet_layout.active_columns = active_columns
     sheet_layout.column_index_mapping = column_index_mapping
@@ -80,7 +80,7 @@ def test_resolve_columns_packing_list():
     sheet_layout.column_colspan = column_colspan
 
     sheet_styling = SheetStylingModel()
-    resolved_data = ResolvedTableData()
+    resolved_data = MappedTableData()
     
     config = TableBuilderConfig(
         worksheet=ws,
@@ -90,7 +90,7 @@ def test_resolve_columns_packing_list():
     )
     builder = TableBuilder(config=config)
     
-    active_columns, column_mapping, column_colspan = builder._resolve_columns()
+    active_columns, column_mapping, column_colspan = builder._get_active_columns()
     
     # Assert physical column index mappings
     assert column_mapping["col_static"] == 1
@@ -109,7 +109,7 @@ def test_resolve_columns_packing_list():
     assert column_colspan["col_qty_pcs"] == 1
     assert column_colspan["col_qty_sf"] == 1
 
-def test_resolve_columns_daf_mode_filtering():
+def test_get_active_columns_daf_mode_filtering():
     wb = Workbook()
     ws = wb.active
     
@@ -131,7 +131,7 @@ def test_resolve_columns_daf_mode_filtering():
     
     # Resolve and attach layout mapping properties in DAF mode
     active_columns, column_index_mapping, column_mapping, column_colspan = (
-        sheet_layout.structure.resolve_mappings(DAF_mode=True, custom_mode=False)
+        sheet_layout.structure.build_column_layout(DAF_mode=True, custom_mode=False)
     )
     sheet_layout.active_columns = active_columns
     sheet_layout.column_index_mapping = column_index_mapping
@@ -139,7 +139,7 @@ def test_resolve_columns_daf_mode_filtering():
     sheet_layout.column_colspan = column_colspan
 
     sheet_styling = SheetStylingModel()
-    resolved_data = ResolvedTableData()
+    resolved_data = MappedTableData()
     
     config = TableBuilderConfig(
         worksheet=ws,
@@ -149,7 +149,7 @@ def test_resolve_columns_daf_mode_filtering():
     )
     builder = TableBuilder(config=config)
     
-    active_columns, column_mapping, column_colspan = builder._resolve_columns()
+    active_columns, column_mapping, column_colspan = builder._get_active_columns()
     
     # Assert columns to skip are excluded from active_columns
     assert len(active_columns) == 2
@@ -163,7 +163,7 @@ def test_resolve_columns_daf_mode_filtering():
 
 
 def test_layout_builder_daf_unit_price_format():
-    from core.invoice_generator.builders.layout_builder import LayoutBuilder
+    from core.invoice_generator.builders.table_coordinator import TableCoordinator
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
@@ -186,9 +186,9 @@ def test_layout_builder_daf_unit_price_format():
             "col_amount": {"format": "#,##0.00"}
         }
     })
-    resolved_data = ResolvedTableData()
+    resolved_data = MappedTableData()
 
-    builder = LayoutBuilder(
+    builder = TableCoordinator(
         worksheet=ws,
         sheet_styling=sheet_styling,
         sheet_layout=sheet_layout,

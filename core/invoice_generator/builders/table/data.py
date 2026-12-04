@@ -2,15 +2,15 @@ import logging
 from typing import Any, Dict, List, Optional, Union
 import traceback
 
-from core.invoice_generator.mappers import ResolvedTableData
+from core.invoice_generator.mappers import MappedTableData
 from core.invoice_generator.utils.math_utils import to_numeric
-from .table_grid import Grid
+from .table_grid import TableGrid
 from .base import TableSectionBuilder
 
 logger = logging.getLogger(__name__)
 
 
-class DataTableBuilderStyler(TableSectionBuilder):
+class TableDataBuilder(TableSectionBuilder):
     """
     Builds and styles data table sections based on pre-resolved data.
     
@@ -21,8 +21,8 @@ class DataTableBuilderStyler(TableSectionBuilder):
     
     def __init__(
         self,
-        grid: Grid,
-        resolved_data: Union[ResolvedTableData, Dict[str, Any]],
+        grid: TableGrid,
+        resolved_data: Union[MappedTableData, Dict[str, Any]],
         parent_column_ids: Optional[List[str]] = None
     ):
         TableSectionBuilder.__init__(self, grid)
@@ -38,7 +38,7 @@ class DataTableBuilderStyler(TableSectionBuilder):
                     else:
                         stringified_rows.append(row)
                 resolved_data['data_rows'] = stringified_rows
-            resolved_data = ResolvedTableData.model_validate(resolved_data)
+            resolved_data = MappedTableData.model_validate(resolved_data)
         self.resolved_data = resolved_data
  
         self.col_id_map = grid.column_mapping

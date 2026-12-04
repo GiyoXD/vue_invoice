@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 
-class Serializer:
+class JsonSerializer:
     """
     A utility class that groups serialization and conversion functions.
     Handles converting custom types (datetime, date, Decimal, set) and recursively

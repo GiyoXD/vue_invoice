@@ -1,4 +1,4 @@
-"""Builder package - re-exports ConfigBuilder for backward compatibility."""
-from .main import ConfigBuilder
+"""Builder package - exports BlueprintBuilder."""
+from .blueprint_builder import BlueprintBuilder
 
-__all__ = ["ConfigBuilder"]
+__all__ = ["BlueprintBuilder"]

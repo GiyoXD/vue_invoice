@@ -128,7 +128,7 @@ class StyleRegistry:
         """
         Get merged style for a specific cell (font, format, alignment, fill).
         
-        Borders are NOT handled here — see BorderResolver.
+        Borders are NOT handled here — see BorderStyler.
         
         Merge priority: Column base → Row context → Overrides
         

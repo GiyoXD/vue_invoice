@@ -266,7 +266,7 @@ def aggregate_per_po_with_pallets(
     if not processed_data:
         return []
 
-    from .serializer import format_aggregation_as_list
+    from .list_formatter import format_aggregation_as_list
 
     agg_map: Dict[Tuple[Any, Any, Any, Optional[str]], Dict[str, Any]] = {}
     aggregate_standard_by_po_item_price(
@@ -303,7 +303,7 @@ def execute_strategy(
         - 'daf': DAF Compounding aggregation
     """
     data = [r for r in data if r]
-    from .serializer import format_aggregation_as_list
+    from .list_formatter import format_aggregation_as_list
 
     strategy_key = str(strategy).strip().lower()
 
@@ -324,8 +324,8 @@ def execute_strategy(
         return calculate_leather_summary(data, decimals_map=decimals_map)
 
     if strategy_key == 'daf':
-        from .daf import perform_DAF_compounding
-        return perform_DAF_compounding(
+        from .daf import build_daf_groups
+        return build_daf_groups(
             data,
             chunk_size=chunk_size,
             item_separator=item_separator,

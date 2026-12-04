@@ -1,11 +1,11 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 def test_grid_merge_cells_and_clear_span():
     column_mapping = {"col_a": 1, "col_b": 2, "col_c": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     # 1. Write values to cells first
     grid.write(0, "col_a", "TopLeft")
@@ -32,7 +32,7 @@ def test_grid_merge_cells_and_clear_span():
 def test_grid_merge_noop():
     column_mapping = {"col_a": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.write(0, "col_a", "Value")
     
     # 1x1 merge should be a no-op

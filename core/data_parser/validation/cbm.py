@@ -7,7 +7,7 @@ from .exceptions import DataValidationError
 logger = logging.getLogger(__name__)
 
 
-def _resolve_basis_col(column_mapping: Optional[Dict[str, str]]) -> str:
+def _get_distribution_basis_column(column_mapping: Optional[Dict[str, str]]) -> str:
     """Determine the basis column (prefer col_qty_pcs if mapped, else col_qty_sf)."""
     if column_mapping and 'col_qty_pcs' not in column_mapping and 'col_qty_sf' in column_mapping:
         return 'col_qty_sf'
@@ -143,7 +143,7 @@ def validate_cbm_pcs_proportion(
     """
     prefix = "[validate_cbm_pcs_proportion]"
     col_cbm = 'col_cbm'
-    basis_col = _resolve_basis_col(column_mapping)
+    basis_col = _get_distribution_basis_column(column_mapping)
 
     if col_cbm not in column_mapping:
         logger.debug(f"{prefix} CBM column ({col_cbm}) not in column_mapping, skipping CBM validation.")
@@ -188,7 +188,7 @@ def validate_distribution_basis(
     Raises DataValidationError if a row has CBM but missing/zero basis.
     """
     prefix = f"[validate_distribution_basis{f' in {table_id_str}' if table_id_str else ''}]"
-    basis_col = _resolve_basis_col(column_mapping)
+    basis_col = _get_distribution_basis_column(column_mapping)
 
     if not any(row.col_cbm is not None for row in data_rows):
         return

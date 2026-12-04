@@ -31,7 +31,7 @@ class TableBinding:
         context_config = context_config or {}
         sheet_layout = None
         if layout_config:
-            from core.invoice_generator.models.config.layout import SheetLayoutModel
+            from core.invoice_generator.models.config.sheet_layout import SheetLayoutModel
             sheet_layout = SheetLayoutModel.model_validate(layout_config.get('sheet_config', {}) or layout_config)
 
         raw_static = (
@@ -52,7 +52,7 @@ class TableBinding:
             table_key=data_config.get('table_key'),
         )
 
-    def resolve(self) -> "ResolvedTableData":
-        """Executes resolution pipeline by delegating to TableDataMapper."""
-        from .mapper import TableDataMapper
-        return TableDataMapper(binding=self).resolve()
+    def map(self) -> "MappedTableData":
+        """Executes mapping pipeline by delegating to TableDataMapper."""
+        from .table_mapper import TableDataMapper
+        return TableDataMapper(binding=self).map()

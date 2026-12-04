@@ -17,7 +17,7 @@ class StructureConfigModel(BaseModel):
     header_row: int = 1
     columns: List[ColumnDef] = Field(default_factory=list)
 
-    def resolve_mappings(self, DAF_mode: bool = False, custom_mode: bool = False):
+    def build_column_layout(self, DAF_mode: bool = False, custom_mode: bool = False):
         """
         Resolves active columns and computes mappings based on mode filters.
         """

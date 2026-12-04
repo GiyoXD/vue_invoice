@@ -2,9 +2,9 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from .table.base import TableSectionBuilder
-from .table.table_grid import Grid
-from core.invoice_generator.models.config.layout import FooterConfigModel
-from core.invoice_generator.styling.border_resolver import apply_border_resolver
+from .table.table_grid import TableGrid
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
+from core.invoice_generator.styling.border_styler import apply_borders
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ class SummaryBuilder(TableSectionBuilder):
     """
     def __init__(
         self,
-        grid: Grid,
+        grid: TableGrid,
         summary_config: Optional[FooterConfigModel] = None,
         payload: Optional[Dict[str, Any]] = None,
     ):
@@ -42,7 +42,7 @@ class SummaryBuilder(TableSectionBuilder):
                 logger.info(f"[SummaryBuilder] Successfully rendered {rows_rendered} summary rows.")
 
             # Stamp borders onto summary section grid cells
-            apply_border_resolver(self.grid)
+            apply_borders(self.grid)
 
             self.grid.advance_row(rows_rendered)
             return self.grid.start_row_index + self.grid._cursor_row

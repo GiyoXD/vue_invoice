@@ -7,17 +7,17 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from .table import TableBuilder
 from .table.builder import TableBuilderConfig
-from ..mappers.models import ResolvedTableData, ResolvedTableFooter
-from ..models.config.layout import SheetLayoutModel, StructureConfigModel
+from ..mappers.models import MappedTableData, MappedTableFooter
+from ..models.config.sheet_layout import SheetLayoutModel, StructureConfigModel
 from ..models.config.styling import SheetStylingModel
 from ..models.footer import FooterData
-from ..models.layout import SheetLayoutState
-from ..utils.merge_transformer import apply_vertical_merges
+from ..models.sheet_state import SheetLayoutState
+from ..utils.row_merges import apply_vertical_merges
 
 logger = logging.getLogger(__name__)
 
 
-class LayoutBuilder:
+class TableCoordinator:
     """
     Coordinates table resolution, TableBuilder execution, template header restoration,
     and column sizing for a worksheet layout.
@@ -28,7 +28,7 @@ class LayoutBuilder:
         worksheet: Worksheet,
         sheet_styling: SheetStylingModel,
         sheet_layout: SheetLayoutModel,
-        resolved_data: ResolvedTableData,
+        resolved_data: MappedTableData,
         sheet_name: str,
         args: Any = None,
         layout_state: Optional[SheetLayoutState] = None,
@@ -49,7 +49,7 @@ class LayoutBuilder:
         self.grid: Any = None
         self.column_index_mapping: Dict[str, int] = {}
 
-        logger.debug(f"LayoutBuilder initialized for '{self.sheet_name}'")
+        logger.debug(f"TableCoordinator initialized for '{self.sheet_name}'")
 
     def build(self) -> bool:
         """Executes table rendering, header restoration, and column sizing."""
@@ -65,7 +65,7 @@ class LayoutBuilder:
             columns=self.sheet_layout.structure.columns,
         )
         active_columns, column_index_mapping, column_mapping, column_colspan = (
-            structure.resolve_mappings(DAF_mode=daf_mode, custom_mode=custom_mode)
+            structure.build_column_layout(DAF_mode=daf_mode, custom_mode=custom_mode)
         )
 
         # Configure sheet layout model

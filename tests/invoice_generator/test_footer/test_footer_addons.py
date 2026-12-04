@@ -1,13 +1,13 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.footer import TableFooterBuilder
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.models.config.layout import FooterConfigModel
+from core.invoice_generator.models.config.sheet_layout import FooterConfigModel
 
 def test_before_footer_addon():
     column_mapping = {"col_po": 1, "col_item": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [[
         {
@@ -36,7 +36,7 @@ def test_before_footer_addon():
 def test_weight_summary_addon():
     column_mapping = {"col_desc": 1, "col_qty": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [
         [
@@ -66,7 +66,7 @@ def test_weight_summary_addon():
 def test_leather_summary_addon():
     column_mapping = {"col_desc": 1, "col_pallet_count": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [
         [
@@ -100,7 +100,7 @@ def test_leather_summary_addon():
 def test_declarative_rows_schema():
     column_mapping = {"col_desc": 1, "col_pallet_count": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_section_bounds("data", 5, 10)
     
     declarative_rows = [
@@ -129,7 +129,7 @@ def test_declarative_rows_schema():
 def test_leather_summary_addon_auto_lookup():
     column_mapping = {"col_desc": 1, "col_pallet_count": 2, "col_qty": 3}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     
     rows = [
         [

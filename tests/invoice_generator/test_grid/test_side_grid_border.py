@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from core.invoice_generator.config import ConfigFileReader, ConfigStore
 from core.invoice_generator.styling.style_registry import StyleRegistry
-from core.invoice_generator.styling.border_resolver import BorderResolver, BORDER_PATTERNS
+from core.invoice_generator.styling.border_styler import BorderStyler, BORDER_PATTERNS
 from core.invoice_generator.styling.dimension_registry import DimensionRegistry
 from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.models.cell import BorderStyle
@@ -82,7 +82,7 @@ def test_full_grid_all_cells_get_full_border(tmp_path):
     
     grid, column_mapping = _make_grid_with_data(styling_config)
     
-    resolver = BorderResolver(default_border="full_grid")
+    resolver = BorderStyler(default_border="full_grid")
     resolver.apply(grid)
     
     # Every cell should have full thin border
@@ -131,7 +131,7 @@ def test_side_grid_data_rows_get_sides_only(tmp_path):
     
     grid, column_mapping = _make_grid_with_data(styling_config, rows=3)
     
-    resolver = BorderResolver(default_border="side_grid")
+    resolver = BorderStyler(default_border="side_grid")
     resolver.apply(grid)
     
     all_rows = sorted(grid._grid.keys())
@@ -198,7 +198,7 @@ def test_column_override_preserved_in_side_grid(tmp_path):
     grid, column_mapping = _make_grid_with_data(styling_config, rows=3)
     
     # col_price has explicit "thin" override
-    resolver = BorderResolver(
+    resolver = BorderStyler(
         default_border="side_grid",
         column_overrides={"col_price": "thin"}
     )
@@ -221,7 +221,7 @@ def test_column_override_preserved_in_side_grid(tmp_path):
 
 def test_last_row_always_has_bottom_border():
     """The absolute last row of the grid always gets a bottom border, regardless of pattern."""
-    resolver = BorderResolver(default_border="side_grid")
+    resolver = BorderStyler(default_border="side_grid")
     
     # Create a minimal grid with just data (no header/footer)
     from core.invoice_generator.styling.style_registry import StyleRegistry
@@ -303,7 +303,7 @@ def test_value_only_border_stamps_only_on_populated_cells():
     grid.advance_row(1)
     grid.mark_section_end("summary_value_only")
 
-    resolver = BorderResolver()
+    resolver = BorderStyler()
     resolver.apply(grid)
 
     desc_cell = grid._grid[0][1]
@@ -335,7 +335,7 @@ def test_static_column_finish_border_on_last_table_row():
     grid.advance_row(1)
     grid.mark_section_end("footer")
 
-    resolver = BorderResolver(default_border="full_grid", column_overrides={"col_static": "sides_only"})
+    resolver = BorderStyler(default_border="full_grid", column_overrides={"col_static": "sides_only"})
     resolver.apply(grid)
 
     last_table_row = grid._sections["footer"][1]
@@ -373,7 +373,7 @@ def test_summary_section_does_not_override_last_table_row():
     grid.advance_row(1)
     grid.mark_section_end("summary_value_only")
 
-    resolver = BorderResolver(default_border="full_grid", column_overrides={"col_static": "sides_only"})
+    resolver = BorderStyler(default_border="full_grid", column_overrides={"col_static": "sides_only"})
     resolver.apply(grid)
 
     footer_row = grid._sections["footer"][1]

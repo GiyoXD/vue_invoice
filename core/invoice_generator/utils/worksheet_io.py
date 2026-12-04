@@ -63,8 +63,8 @@ def convert_registry_style_to_cell_style(style_dict: Dict[str, Any]) -> CellStyl
             color=fill_color
         )
         
-    # border: NOT handled here — BorderResolver stamps borders directly onto cells
-    # after all sections are built. See border_resolver.py.
+    # border: NOT handled here — BorderStyler stamps borders directly onto cells
+    # after all sections are built. See border_styler.py.
             
     return CellStyle(
         font=font_style,

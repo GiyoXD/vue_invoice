@@ -325,15 +325,15 @@ def test_api_process_existing_and_open(client, mock_db, tmp_path, mocker, sample
 def test_api_generate_repeated_price_adjustment_does_not_stack(
     client, tmp_path, mocker, golden_invoice, sample_shipping_list_path
 ):
-    from core.invoice_generator.resolvers import InvoiceAssetResolver
+    from core.invoice_generator.loaders import BlueprintLoader
     import api.routers.generate as generate_router
 
     # 1. Write golden_invoice to tmp_path / "test_adj.json"
     test_adj_path = tmp_path / "test_adj.json"
     test_adj_path.write_text(golden_invoice.model_dump_json(by_alias=True, indent=4), encoding="utf-8")
 
-    # 2. Mock InvoiceAssetResolver method behavior
-    mocker.patch.object(InvoiceAssetResolver, "resolve_all_variants", return_value=[])
+    # 2. Mock BlueprintLoader method behavior
+    mocker.patch.object(BlueprintLoader, "load_all_variants", return_value=[])
 
     # 3. Mock orchestrator method behavior and spy on calls
     mock_generate = mocker.patch.object(
@@ -391,13 +391,13 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(
 def test_api_generate_with_structured_targets(
     client, tmp_path, mocker, golden_invoice, sample_shipping_list_path
 ):
-    from core.invoice_generator.resolvers import InvoiceAssetResolver
+    from core.invoice_generator.loaders import BlueprintLoader
     import api.routers.generate as generate_router
 
     test_json_path = tmp_path / "test_structured.json"
     test_json_path.write_text(golden_invoice.model_dump_json(by_alias=True, indent=4), encoding="utf-8")
 
-    mocker.patch.object(InvoiceAssetResolver, "resolve_all_variants", return_value=[])
+    mocker.patch.object(BlueprintLoader, "load_all_variants", return_value=[])
 
     mock_generate = mocker.patch.object(
         generate_router.orchestrator,

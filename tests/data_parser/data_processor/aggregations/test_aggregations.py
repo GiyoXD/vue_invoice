@@ -101,7 +101,7 @@ def test_col_dc_aggregation():
     assert len(pallet_agg) == 1
     assert pallet_agg[0].get("col_dc") == "DC-NORTH"
 
-    daf_res = data_processor.perform_DAF_compounding(data)
+    daf_res = data_processor.build_daf_groups(data)
     assert len(daf_res) == 1
     assert daf_res[0].get("col_dc") == "DC-NORTH"
     assert daf_res[0].get("material_type") == "normal"
@@ -221,7 +221,7 @@ def test_run_aggregation_pipeline():
             col_dc="DC2",
         ),
     ]
-    res = data_processor.run_aggregation_pipeline(pipeline_data)
+    res = data_processor.build_aggregations(pipeline_data)
     expected_keys = {"standard", "custom", "manifest_by_pallet_per_po", "daf", "item_merged"}
     assert set(res.keys()) == expected_keys
     assert len(res["standard"]) == 2
@@ -231,7 +231,7 @@ def test_run_aggregation_pipeline():
     assert len(res["daf"]) >= 1
 
     # Empty input: []
-    res_empty = data_processor.run_aggregation_pipeline([])
+    res_empty = data_processor.build_aggregations([])
     assert set(res_empty.keys()) == expected_keys
     assert res_empty["standard"] == []
     assert res_empty["custom"] == []

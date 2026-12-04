@@ -1,20 +1,20 @@
-# invoice_generator/config/sheet_config_resolver.py
+# invoice_generator/loaders/sheet_provider.py
 import logging
 from typing import Any, Dict, Optional
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .bundle import BundleResolver
-from .data_router import get_data_source_for_type
+from .sheet_input_extractor import SheetInputExtractor
+from .data_selector import select_sheet_data
 from core.models import InvoiceDocument
 from core.invoice_generator.mappers.models import InvoiceMode
 
 logger = logging.getLogger(__name__)
 
 
-class SheetConfigResolver:
+class SheetDataProvider:
     """
-    Resolves and prepares configuration bundles for specific builders by
-    delegating to the dedicated resolvers in the config/resolvers/ subpackage.
+    Provides configuration bundles and mapper factories for a specific worksheet by
+    delegating to SheetInputExtractor and select_sheet_data.
     """
     
     def __init__(
@@ -37,20 +37,20 @@ class SheetConfigResolver:
         self.mode = mode or InvoiceMode()
         self.context_overrides = context_overrides
         
-        # Instantiate sub-resolvers
+        # Instantiate input extractor
         self._sheet_config = config_loader.get_sheet_config(sheet_name)
-        self.bundle_resolver = BundleResolver(self._sheet_config, sheet_name, args, invoice_data)
+        self.input_extractor = SheetInputExtractor(self._sheet_config, sheet_name, args, invoice_data)
         
     def get_style_bundle(self) -> Dict[str, Any]:
-        return self.bundle_resolver.get_style_bundle()
+        return self.input_extractor.get_style_bundle()
         
     def get_layout_bundle(self) -> Dict[str, Any]:
-        return self.bundle_resolver.get_layout_bundle()
+        return self.input_extractor.get_layout_bundle()
         
     def get_data_bundle(self, table_key: Optional[str] = None) -> Dict[str, Any]:
-        return self.bundle_resolver.get_data_bundle(table_key=table_key)
+        return self.input_extractor.get_data_bundle(table_key=table_key)
         
-    def get_table_data_resolver(self, table_key: Optional[str] = None):
+    def create_table_mapper(self, table_key: Optional[str] = None):
         from ..mappers import TableDataMapper
         return TableDataMapper.create_from_bundles(
             data_config=self.get_data_bundle(table_key=table_key),
@@ -58,7 +58,7 @@ class SheetConfigResolver:
             mode=self.mode
         )
         
-    def get_table_footer_resolver(self, table_key: Optional[str] = None):
+    def create_footer_mapper(self, table_key: Optional[str] = None):
         from ..mappers import TableFooterMapper
         return TableFooterMapper.create_from_bundles(
             data_config=self.get_data_bundle(table_key=table_key),
@@ -68,8 +68,8 @@ class SheetConfigResolver:
     def get_all_sheet_configs(self) -> Dict[str, Any]:
         return self.config_loader.get_raw_config().get('layout_bundle', {})
         
-    def _get_data_source_for_type(self, data_source_type: str) -> Any:
-        return get_data_source_for_type(
+    def select_data(self, data_source_type: str) -> Any:
+        return select_sheet_data(
             data_source_type=data_source_type,
             invoice_data=self.invoice_data,
             sheet_name=self.sheet_name

@@ -1,7 +1,7 @@
 import pytest
-from core.invoice_generator.builders.table.table_grid import Grid
+from core.invoice_generator.builders.table.table_grid import TableGrid
 from core.invoice_generator.builders.table.header import TableHeaderBuilder
-from core.invoice_generator.models.config.layout import ColumnDef
+from core.invoice_generator.models.config.sheet_layout import ColumnDef
 from core.invoice_generator.styling.style_registry import StyleRegistry
 
 
@@ -13,7 +13,7 @@ def test_header_builder_parent_and_children():
         "col_qty_sf": 3
     }
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10)  # Absolute worksheet row starts at 10
 
     # Define parent and children headers structure
@@ -104,7 +104,7 @@ def test_header_builder_packing_list():
     }
 
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
     grid.set_start_row(10)
 
     builder = TableHeaderBuilder(
@@ -136,7 +136,7 @@ def test_header_builder_packing_list():
 def test_header_builder_empty_columns_raises():
     column_mapping = {"col_po": 1}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
 
     with pytest.raises(ValueError, match="No columns provided"):
         TableHeaderBuilder(grid=grid, columns=[])
@@ -145,7 +145,7 @@ def test_header_builder_empty_columns_raises():
 def test_header_builder_flat_columns_rowspan_and_colspan():
     column_mapping = {"col_po": 1, "col_item": 2}
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
 
     columns = [
         ColumnDef(id="col_po", header="P.O №", rowspan=2),
@@ -183,7 +183,7 @@ def test_header_builder_single_row_hidden_children():
         "col_item": 4,
     }
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
 
     columns = [
         ColumnDef(id="col_po", header="P.O. N°"),
@@ -225,7 +225,7 @@ def test_header_builder_two_row_hidden_children_preserves_rowspan():
         "col_qty_sf": 5,
     }
     style_registry = StyleRegistry({"columns": {}, "row_contexts": {}})
-    grid = Grid(column_mapping, style_registry)
+    grid = TableGrid(column_mapping, style_registry)
 
     columns = [
         ColumnDef(id="col_po", header="P.O. N°", rowspan=2),

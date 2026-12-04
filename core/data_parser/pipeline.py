@@ -10,7 +10,7 @@ from core.utils.pipeline_monitor import PipelineMonitor
 from . import config as cfg
 from . import data_processor
 from . import sheet_parser
-from .excel_handler import ExcelHandler
+from .workbook_reader import ExcelWorkbookReader
 from .raw_row import RawInvoiceRow
 from .util.exporter import export_invoice_data
 from .util.io_helper import prepare_input_source, resolve_output_dir, validate_and_resolve_filepath
@@ -29,7 +29,7 @@ class ParseResult(tuple):
         self.document = document
 
 
-def _resolve_aggregation_mode(input_filename: str) -> str:
+def _get_aggregation_mode(input_filename: str) -> str:
     """Determine aggregation mode ('custom' or 'standard') from workbook filename prefixes."""
     for prefix in cfg.CUSTOM_AGGREGATION_WORKBOOK_PREFIXES:
         if input_filename.startswith(prefix):
@@ -47,7 +47,7 @@ def _load_and_extract_tables(
     source_name = getattr(input_filepath, 'name', 'in-memory buffer') if hasattr(input_filepath, 'read') else str(input_filepath)
     logger.debug(f"Loading workbook: {source_name}")
 
-    with ExcelHandler(input_filepath) as handler:
+    with ExcelWorkbookReader(input_filepath) as handler:
         active_sheet = handler.load_sheet(sheet_name=None, data_only=True)
         candidate_sheets = [active_sheet] + [
             ws for ws in handler.workbook.worksheets if ws is not active_sheet
@@ -166,7 +166,7 @@ def _process_table(
         raise
 
 
-def main(
+def run_data_parser(
     input_excel_override: Union[str, Any] = None,
     input_filename_override: str = None,
     output_dir_override: str = None,
@@ -202,8 +202,8 @@ def main(
             input_filename = input_name
 
         logger.info(f"Processing workbook: {input_filename}")
-        customer_decimals = cfg.resolve_customer_decimals(input_filename)
-        aggregation_mode_used = _resolve_aggregation_mode(input_filename)
+        customer_decimals = cfg.get_customer_decimals(input_filename)
+        aggregation_mode_used = _get_aggregation_mode(input_filename)
 
         processed_tables: List[List[InvoiceRow]] = []
         try:
