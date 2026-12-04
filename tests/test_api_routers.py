@@ -415,3 +415,74 @@ def test_api_generate_with_structured_targets(
     res = client.post("/api/generate", json=payload)
     assert res.status_code == 200
     mock_generate.assert_called_once()
+
+
+@pytest.mark.parametrize("endpoint", ["/api/upload", "/api/process-existing"])
+@pytest.mark.parametrize(
+    ("error_factory", "expected_errors", "expected_bypassable"),
+    [
+        pytest.param(
+            lambda DataValidationError: DataValidationError.combine(
+                [
+                    DataValidationError("Row 2: Tare mismatch", bypassable_kinds=("tare",)),
+                    DataValidationError("CBM Errors:\nRow 3: Zero CBM", bypassable_kinds=("cbm",)),
+                ]
+            ),
+            ["Row 2: Tare mismatch", "CBM Errors:\nRow 3: Zero CBM"],
+            ["cbm", "tare"],
+            id="combined_bypassable",
+        ),
+        pytest.param(
+            lambda DataValidationError: DataValidationError("Row 1: Gross <= Net"),
+            ["Row 1: Gross <= Net"],
+            [],
+            id="non_bypassable",
+        ),
+    ],
+)
+def test_api_upload_and_process_existing_422_contract(
+    client, tmp_path, mocker, endpoint, error_factory, expected_errors, expected_bypassable
+):
+    import api.routers.upload as upload_router
+    from core.data_parser.data_processor import DataValidationError
+
+    source_dir = tmp_path / "source"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    mocker.patch("api.routers.upload.get_source_folder", return_value=source_dir)
+    mocker.patch.object(
+        type(upload_router.sys_config),
+        "processed_dir",
+        new_callable=mocker.PropertyMock,
+        return_value=tmp_path / "processed",
+    )
+
+    err = error_factory(DataValidationError)
+    mocker.patch.object(
+        upload_router.orchestrator,
+        "process_excel_to_json",
+        side_effect=err,
+    )
+
+    dummy_xlsx = b"PK\x03\x04"
+    if endpoint == "/api/process-existing":
+        (source_dir / "sample.xlsx").write_bytes(dummy_xlsx)
+        response = client.post(endpoint, json={"filename": "sample.xlsx"})
+    else:
+        response = client.post(
+            endpoint,
+            files={
+                "file": (
+                    "sample.xlsx",
+                    dummy_xlsx,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": str(err),
+        "errors": expected_errors,
+        "bypassable": expected_bypassable,
+        "step": "Data Validation",
+    }
