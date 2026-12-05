@@ -22,7 +22,8 @@ class WorkbookScanner:
 
 
     def scan_template(self, template_path: str, mapping_config: Optional[Dict[str, Any]] = None, 
-                      workbook: Optional[openpyxl.Workbook] = None) -> TemplateAnalysisResult:
+                      workbook: Optional[openpyxl.Workbook] = None,
+                      registry: Optional[ColumnRegistry] = None) -> TemplateAnalysisResult:
         """
         Analyze an Excel template file and extract structure.
         
@@ -65,9 +66,11 @@ class WorkbookScanner:
             if isinstance(raw_mappings, dict):
                 sheet_mappings_map = {k.lower().strip(): v for k, v in raw_mappings.items()}
 
+        active_registry = ColumnRegistry.resolve(mapping_config, registry)
+
         supported_sheet_names = set()
         for sheet_name in workbook.sheetnames:
-            if not self._is_sheet_supported(sheet_name, sheet_mappings_map):
+            if not self._is_sheet_supported(sheet_name, sheet_mappings_map, active_registry):
                 warn_msg = f"Unrecognized sheet '{sheet_name}': Not in allowed search list."
                 self.logger.warning(f"  {warn_msg}")
                 unrecognized_sheets.append(sheet_name)
@@ -79,7 +82,8 @@ class WorkbookScanner:
                 sheet_name, 
                 mapping_config,
                 skip_desc_scan=bool(global_desc),
-                skip_hs_scan=False
+                skip_hs_scan=False,
+                registry=active_registry,
             )
             if analysis:
                 sheets.append(analysis)
@@ -166,8 +170,14 @@ class WorkbookScanner:
             unrecognized_sheets=unrecognized_sheets
         )
 
-    def _is_sheet_supported(self, sheet_name: str, mapping_config_or_map: Optional[Any] = None) -> bool:
+    def _is_sheet_supported(
+        self,
+        sheet_name: str,
+        mapping_config_or_map: Optional[Any] = None,
+        registry: Optional[ColumnRegistry] = None,
+    ) -> bool:
         """Check if a sheet name is in the allowed search list."""
+        active_registry = registry if registry is not None else ColumnRegistry.resolve()
         normalized_name = sheet_name.lower().strip()
         
         # Fast mapping resolution using nested structure or pre-normalized map
@@ -192,7 +202,7 @@ class WorkbookScanner:
         
         # Exact match check
         for variant in variants_to_check:
-            if variant in ColumnRegistry.ALLOWED_SEARCH_SHEETS:
+            if variant in active_registry.allowed_search_sheets:
                 is_supported = True
                 break
                 

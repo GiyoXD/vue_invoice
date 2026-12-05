@@ -26,7 +26,8 @@ class _ColumnScanner:
     """Short-lived class that scans columns for a single worksheet, preventing stale state issues."""
     
     def __init__(self, worksheet: Worksheet, header_row: int, data_start_row: int, 
-                 mapping_config: Optional[Dict[str, Any]] = None):
+                 mapping_config: Optional[Dict[str, Any]] = None,
+                 registry: Optional[ColumnRegistry] = None):
         self.worksheet = worksheet
         self.header_row = header_row
         self.data_start_row = data_start_row
@@ -36,6 +37,7 @@ class _ColumnScanner:
         htm = (self.mapping_config or {}).get('header_text_mappings')
         if isinstance(htm, dict) and "mappings" in htm and isinstance(htm["mappings"], dict) and "col_id" not in htm["mappings"]:
             raise ValueError("Legacy nested 'mappings' in header_text_mappings. Fail fast: payload must be flat {header: col_id}.")
+        self.registry = ColumnRegistry.resolve(mapping_config, registry)
         self.header_mappings = htm if isinstance(htm, dict) else {}
         self._normalized_header_mappings = {}
         for k, v in self.header_mappings.items():
@@ -237,7 +239,7 @@ class _ColumnScanner:
                 if res_id:
                     return str(res_id).strip()
 
-        col_def = ColumnRegistry.get_column_by_keyword(header_text)
+        col_def = self.registry.get_column_by_keyword(header_text)
         if col_def:
             return col_def.id
 
@@ -245,7 +247,7 @@ class _ColumnScanner:
     
     def determine_format(self, col_id: str) -> str:
         """Determine number format for column using Rules."""
-        return ColumnRegistry.get_format_for_id(col_id)
+        return self.registry.get_format_for_id(col_id)
 
 
     def _get_cell_span(self, col: int, merged_ranges: List[Any]) -> Tuple[int, int]:
@@ -344,9 +346,10 @@ class _ColumnScanner:
 def scan_columns(worksheet: Worksheet, 
                  header_row: int, 
                  data_start_row: int,
-                 mapping_config: Optional[Dict[str, Any]] = None) -> List[ColumnInfo]:
+                 mapping_config: Optional[Dict[str, Any]] = None,
+                 registry: Optional[ColumnRegistry] = None) -> List[ColumnInfo]:
     """Scan and analyze columns for a worksheet using a short-lived stateful scanner."""
-    scanner = _ColumnScanner(worksheet, header_row, data_start_row, mapping_config)
+    scanner = _ColumnScanner(worksheet, header_row, data_start_row, mapping_config, registry=registry)
     return scanner.scan()
 
 
@@ -372,9 +375,12 @@ class TableScanner:
     def scan_table(self, worksheet: Worksheet, boundaries: ZoneBoundaries, 
                    mapping_config: Optional[Dict[str, Any]] = None,
                    skip_desc_scan: bool = False,
-                   skip_hs_scan: bool = False, sheet_name: str = "Unknown") -> TableLayout:
+                   skip_hs_scan: bool = False, sheet_name: str = "Unknown",
+                   registry: Optional[ColumnRegistry] = None) -> TableLayout:
         # 1. Scan columns
-        columns = scan_columns(worksheet, boundaries.header_row, boundaries.data_start_row, mapping_config)
+        columns = scan_columns(
+            worksheet, boundaries.header_row, boundaries.data_start_row, mapping_config, registry=registry
+        )
         
         # 2. Extract font info
         active_col_indices = [col.col_index for col in columns] if columns else []

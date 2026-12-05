@@ -74,9 +74,11 @@ class BlueprintGenerator:
              raise FileNotFoundError(f"Template not found: {template_path}")
              
         mapping_config = self._prepare_mapping_config(None, ignore_missing_description)
-        ColumnRegistry.load_dynamic_columns(mapping_config)
+        registry = ColumnRegistry.from_mapping_config(mapping_config)
         
-        analysis = self.scanner.scan_template(str(path), mapping_config=mapping_config)
+        analysis = self.scanner.scan_template(
+            str(path), mapping_config=mapping_config, registry=registry
+        )
         result = json.dumps(analysis.to_legacy_dict(), indent=2, ensure_ascii=False)
         
         # --- Profiler Report ---
@@ -107,10 +109,12 @@ class BlueprintGenerator:
         
         # Step 1: Prepare mapping config and scan
         mapping_config = self._prepare_mapping_config(options.runtime_mappings, options.ignore_missing_description)
-        ColumnRegistry.load_dynamic_columns(mapping_config)
+        registry = ColumnRegistry.from_mapping_config(mapping_config)
         
         self.logger.info("Scanning template structure...")
-        analysis = self.scanner.scan_template(str(path), mapping_config=mapping_config, workbook=wb)
+        analysis = self.scanner.scan_template(
+            str(path), mapping_config=mapping_config, workbook=wb, registry=registry
+        )
         
         # Log scan warnings
         if analysis.warnings:
@@ -127,7 +131,7 @@ class BlueprintGenerator:
         # Step 2: Build bundle config
         self.logger.debug("Building blueprint configuration...")
         bundle = self._assemble_blueprint_bundle(
-            analysis, options.pricing_mode, options.custom_prefix, options.fallback_mappings
+            analysis, options.pricing_mode, options.custom_prefix, options.fallback_mappings, registry=registry
         )
         
         # Step 2b: Validate Config Structure
@@ -208,10 +212,13 @@ class BlueprintGenerator:
         analysis: TemplateAnalysisResult,
         pricing_mode: str,
         custom_prefix: Optional[str],
-        fallback_mappings: Optional[Dict[str, str]] = None
+        fallback_mappings: Optional[Dict[str, str]] = None,
+        registry: Optional[ColumnRegistry] = None,
     ) -> Dict[str, Any]:
         """Compile scanned template analysis into standard blueprint configuration dict."""
-        bundle = self.builder.build_config(analysis, fallback_mappings=fallback_mappings)
+        bundle = self.builder.build_config(
+            analysis, fallback_mappings=fallback_mappings, registry=registry
+        )
         bundle["table_info"] = self._build_table_info(analysis)
         
         effective_prefix = custom_prefix if custom_prefix else analysis.customer_code

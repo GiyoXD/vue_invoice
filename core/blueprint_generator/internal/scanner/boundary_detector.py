@@ -19,10 +19,16 @@ def get_cell_value(cell) -> str:
 class _BoundaryScanner:
     """Short-lived, stateful scanner to find the header row in a single worksheet."""
     
-    def __init__(self, worksheet: Worksheet, header_mappings: Optional[Dict[str, str]] = None):
+    def __init__(
+        self,
+        worksheet: Worksheet,
+        header_mappings: Optional[Dict[str, str]] = None,
+        registry: Optional[ColumnRegistry] = None,
+    ):
         self.logger = logger
         self.worksheet = worksheet
         self.header_mappings = header_mappings or {}
+        self.registry = ColumnRegistry.resolve(registry=registry)
         self.normalized_mappings: set = set()
         self._load_mappings()
 
@@ -123,7 +129,7 @@ class _BoundaryScanner:
         
         # 2. Check system rules
         tick("scanner._find_header_row", sub="rules_keyword_lookups")
-        if ColumnRegistry.get_column_by_keyword(value):
+        if self.registry.get_column_by_keyword(value):
             return True
             
         return False
@@ -207,14 +213,22 @@ class BoundaryDetector:
     def __init__(self):
         self.logger = logger
 
-    def find_header_row(self, worksheet: Worksheet, header_mappings: Optional[Dict[str, str]] = None) -> Optional[int]:
+    def find_header_row(
+        self,
+        worksheet: Worksheet,
+        header_mappings: Optional[Dict[str, str]] = None,
+        registry: Optional[ColumnRegistry] = None,
+    ) -> Optional[int]:
         """Delegate scanning to a short-lived, stateful scanner to keep operations clean and thread-safe."""
-        scanner = _BoundaryScanner(worksheet, header_mappings)
+        active_registry = ColumnRegistry.resolve(registry=registry)
+        scanner = _BoundaryScanner(worksheet, header_mappings, registry=active_registry)
         return scanner.scan()
 
     def detect_boundaries(self, worksheet: Worksheet, header_mappings: Optional[Dict[str, str]] = None,
-                          mapping_config: Optional[Dict[str, Any]] = None, sheet_name: str = "Unknown") -> Optional[ZoneBoundaries]:
-        header_row = self.find_header_row(worksheet, header_mappings)
+                          mapping_config: Optional[Dict[str, Any]] = None, sheet_name: str = "Unknown",
+                          registry: Optional[ColumnRegistry] = None) -> Optional[ZoneBoundaries]:
+        active_registry = ColumnRegistry.resolve(mapping_config, registry)
+        header_row = self.find_header_row(worksheet, header_mappings, registry=active_registry)
         if not header_row:
             return None
             

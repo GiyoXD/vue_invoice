@@ -24,14 +24,19 @@ def _parse_float(value: Any) -> Optional[float]:
         return None
 
 
-def validate_no_duplicate_amount_columns(sheet, header_row: int, column_mapping: Optional[Dict[str, str]] = None):
+def validate_no_duplicate_amount_columns(
+    sheet,
+    header_row: int,
+    column_mapping: Optional[Dict[str, str]] = None,
+    alias_lookup: Optional[Dict[str, List[str]]] = None,
+):
     """
     Scans the header row and raises DataValidationError if multiple columns
     are mapped to 'col_amount' (via header aliases or data pattern matching).
     """
     from ..sheet_parser import get_alias_lookup, _is_numeric, _matches_any_pattern
 
-    alias_lookup = get_alias_lookup()
+    active_alias_lookup = alias_lookup if alias_lookup is not None else get_alias_lookup()
 
     # Find the first row below header that actually has data
     data_row = _find_first_data_row(sheet, header_row)
@@ -53,7 +58,7 @@ def validate_no_duplicate_amount_columns(sheet, header_row: int, column_mapping:
         if val:
             col_letter = get_column_letter(col_num)
             if col_letter.upper() not in mapped_cols:
-                candidates = alias_lookup.get(val, [])
+                candidates = active_alias_lookup.get(val, [])
                 if "col_amount" in candidates:
                     alias_matched_cols.append(col_num)
                     amount_cols.append(f"{col_letter} ('{cell.value or '<empty>'}')")

@@ -761,10 +761,11 @@ def test_mapping_shared_keywords_and_reassignment(db):
 
 def test_in_memory_state_reload_purges_zombies(db):
     """
-    Verify TARGET_HEADERS_MAP and ColumnRegistry in-memory states are purged of old/zombie aliases after mapping update.
+    Verify target header map, alias lookup, and ColumnRegistry purge old/zombie aliases after mapping update.
     """
     from core.services.mapping_service import MappingService
-    from core.data_parser.config import TARGET_HEADERS_MAP
+    from core.data_parser.config import load_target_headers_map
+    from core.data_parser.sheet_parser import get_alias_lookup
     from core.blueprint_generator.column_registry import ColumnRegistry
     from core.database.db_manager import (
         GlobalMapColumn, GlobalMapColumnKeyword, GlobalMapHeaderTextMapping
@@ -781,25 +782,84 @@ def test_in_memory_state_reload_purges_zombies(db):
     service.update_mappings("header_text_mappings", {"OLD_PO_ALIAS": "col_po"})
     service.update_mappings("shipping_header_map", {"col_po": {"keywords": ["old_kw_po"]}})
 
-    # Verify initial in-memory state
-    assert "OLD_PO_ALIAS" in TARGET_HEADERS_MAP.get("col_po", [])
-    assert "old_kw_po" in TARGET_HEADERS_MAP.get("col_po", [])
-    assert "old_kw_po" in ColumnRegistry.COLUMNS["col_po"].keywords
+    # Verify initial state
+    assert "OLD_PO_ALIAS" in load_target_headers_map(db).get("col_po", [])
+    assert "old_kw_po" in load_target_headers_map(db).get("col_po", [])
+    assert "OLD_KW_PO" in get_alias_lookup()
+    assert "old_kw_po" in ColumnRegistry.from_db(db).columns["col_po"].keywords
 
     # Step 2: Replace mappings completely with new aliases/keywords
     service.update_mappings("header_text_mappings", {"NEW_PO_ALIAS": "col_po"})
     service.update_mappings("shipping_header_map", {"col_po": {"keywords": ["new_kw_po"]}})
 
     # Verify old aliases are PURGED (no zombies) and new ones present
-    po_headers = TARGET_HEADERS_MAP.get("col_po", [])
-    assert "OLD_PO_ALIAS" not in po_headers, "Zombie alias OLD_PO_ALIAS was not purged from TARGET_HEADERS_MAP!"
-    assert "old_kw_po" not in po_headers, "Zombie keyword old_kw_po was not purged from TARGET_HEADERS_MAP!"
+    po_headers = load_target_headers_map(db).get("col_po", [])
+    alias_lookup = get_alias_lookup()
+    assert "OLD_PO_ALIAS" not in po_headers, "Zombie alias OLD_PO_ALIAS was not purged!"
+    assert "old_kw_po" not in po_headers, "Zombie keyword old_kw_po was not purged!"
+    assert "OLD_PO_ALIAS" not in alias_lookup
+    assert "OLD_KW_PO" not in alias_lookup
     assert "NEW_PO_ALIAS" in po_headers
     assert "new_kw_po" in po_headers
+    assert "NEW_PO_ALIAS" in alias_lookup
 
-    # Verify ColumnRegistry is also reloaded without zombie keywords
-    assert "old_kw_po" not in ColumnRegistry.COLUMNS["col_po"].keywords
-    assert "new_kw_po" in ColumnRegistry.COLUMNS["col_po"].keywords
+    # Verify ColumnRegistry is also rebuilt without zombie keywords
+    registry = ColumnRegistry.from_db(db)
+    assert "old_kw_po" not in registry.columns["col_po"].keywords
+    assert "new_kw_po" in registry.columns["col_po"].keywords
+
+
+def test_mapping_cache_isolates_callers_from_in_place_mutation(db):
+    from core.blueprint_generator.column_registry import ColumnRegistry
+    from core.blueprint_generator.generator import BlueprintGenerator
+    from core.database.db_manager import get_global_mapping_config
+    from core.utils.cache import mapping_cache
+
+    cfg = get_global_mapping_config(db)
+    cfg["ignore_missing_description"] = True
+    cfg.setdefault("header_text_mappings", {})["MUTATED_HEADER"] = "col_mutated_leak"
+
+    fresh_cached = mapping_cache.get()
+    assert fresh_cached is not None
+    assert "ignore_missing_description" not in fresh_cached
+    assert "MUTATED_HEADER" not in fresh_cached.get("header_text_mappings", {})
+
+    prepared = BlueprintGenerator()._prepare_mapping_config(
+        runtime_mappings={"TEMP_CUSTOM_HDR": "col_temp_custom"},
+        ignore_missing_description=True,
+    )
+    assert "TEMP_CUSTOM_HDR" in prepared["header_text_mappings"]
+
+    fresh_after = get_global_mapping_config(db)
+    assert "TEMP_CUSTOM_HDR" not in fresh_after.get("header_text_mappings", {})
+    assert "col_temp_custom" not in ColumnRegistry.from_db(db).columns
+
+
+def test_column_registry_reflects_same_count_and_format_changes():
+    from core.blueprint_generator.column_registry import ColumnRegistry
+
+    cfg_a = {
+        "header_text_mappings": {"HeaderA": "col_custom_a"},
+        "shipping_header_map": {
+            "col_po": {"keywords": ["po_alpha"], "format": "@", "width": 28.0}
+        },
+    }
+    cfg_b = {
+        "header_text_mappings": {"HeaderB": "col_custom_b"},
+        "shipping_header_map": {
+            "col_po": {"keywords": ["po_alpha"], "format": "0.00", "width": 42.0}
+        },
+    }
+
+    reg_a = ColumnRegistry.from_mapping_config(cfg_a)
+    reg_b = ColumnRegistry.from_mapping_config(cfg_b)
+
+    assert "col_custom_a" in reg_a.columns
+    assert "col_custom_b" not in reg_a.columns
+    assert "col_custom_b" in reg_b.columns
+    assert "col_custom_a" not in reg_b.columns
+    assert reg_b.get_format_for_id("col_po") == "0.00"
+    assert reg_b.columns["col_po"].width == 42.0
 
 
 def test_save_global_mapping_config_fails_fast_on_nested_mappings(db):

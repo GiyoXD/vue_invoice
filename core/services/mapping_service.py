@@ -262,23 +262,5 @@ class MappingService:
             logger.error(f"Failed to update mappings in database: {e}")
             raise e
 
-        # Reload mappings in-memory immediately so changes take effect
-        self.reload_dynamic_state()
-
-    def reload_dynamic_state(self, data: dict = None, force: bool = True) -> None:
-        """Reload parsed alias indexing and schema headers dynamically without server restart."""
-        try:
-            if data is None:
-                data = get_global_mapping_config(self.db)
-            
-            from core.data_parser.config import load_and_update_mappings
-            load_and_update_mappings()
-            
-            from core.data_parser.sheet_parser import _build_alias_lookup
-            import core.data_parser.sheet_parser as _sp_module
-            _sp_module._ALIAS_REVERSE_LOOKUP = _build_alias_lookup()
-            
-            from core.blueprint_generator.column_registry import ColumnRegistry
-            ColumnRegistry.load_dynamic_columns(data, force=force)
-        except Exception as e:
-            logger.warning(f"Could not automatically reload mappings: {e}")
+        # Repopulate shared mapping cache immediately from committed DB state.
+        get_global_mapping_config(self.db)

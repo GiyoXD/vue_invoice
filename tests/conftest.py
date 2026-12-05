@@ -1,4 +1,3 @@
-import copy
 import json
 import logging
 import os
@@ -72,8 +71,6 @@ def db(monkeypatch):
     import core.database.db_manager as db_manager
     import core.database.session as db_session
     import core.database.repositories.global_map_repository as global_map_repo
-    import core.data_parser.config as parser_config
-    from core.blueprint_generator.column_registry import ColumnRegistry
     from core.utils.cache import mapping_cache
 
     test_engine = create_engine(
@@ -96,13 +93,6 @@ def db(monkeypatch):
     monkeypatch.setattr(db_manager, "engine", test_engine)
     monkeypatch.setattr(db_manager, "SessionLocal", TestSessionLocal)
     monkeypatch.setattr(global_map_repo, "SessionLocal", TestSessionLocal)
-
-    # Snapshot mutable global mapping state so tests calling reload_dynamic_state() cannot leak
-    saved_target_headers = copy.deepcopy(parser_config.TARGET_HEADERS_MAP)
-    saved_mappings_loaded = parser_config._mappings_loaded
-    saved_bp_columns = copy.deepcopy(ColumnRegistry.COLUMNS)
-    saved_bp_sig = ColumnRegistry._loaded_config_sig
-    saved_bp_index = copy.deepcopy(ColumnRegistry._KEYWORD_INDEX)
     mapping_cache.invalidate()
 
     session = TestSessionLocal()
@@ -113,14 +103,6 @@ def db(monkeypatch):
         session.close()
         test_engine.dispose()
         mapping_cache.invalidate()
-        parser_config.TARGET_HEADERS_MAP.clear()
-        parser_config.TARGET_HEADERS_MAP.update(saved_target_headers)
-        parser_config._mappings_loaded = saved_mappings_loaded
-        if "core.data_parser.sheet_parser" in sys.modules:
-            sys.modules["core.data_parser.sheet_parser"].refresh_alias_lookup()
-        ColumnRegistry.COLUMNS = saved_bp_columns
-        ColumnRegistry._loaded_config_sig = saved_bp_sig
-        ColumnRegistry._KEYWORD_INDEX = saved_bp_index
 
 
 @pytest.fixture

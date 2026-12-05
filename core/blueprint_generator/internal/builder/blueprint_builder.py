@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 
+from ...column_registry import ColumnRegistry
 from ..scanner import TemplateAnalysisResult, SheetAnalysis, ColumnInfo
 from ..validator import BlueprintValidator, BlueprintLogicValidator
 from ..addons import AddonRegistry
@@ -49,7 +50,12 @@ class BlueprintBuilder:
         self._default_mapping_keys = set()
     
 
-    def build_config(self, analysis: TemplateAnalysisResult, fallback_mappings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    def build_config(
+        self,
+        analysis: TemplateAnalysisResult,
+        fallback_mappings: Optional[Dict[str, str]] = None,
+        registry: Optional[ColumnRegistry] = None,
+    ) -> Dict[str, Any]:
         """
         Build complete bundle config from template analysis.
         Matches the confirmed Master Config structure (v2.1).
@@ -63,7 +69,7 @@ class BlueprintBuilder:
             "_meta": self._build_meta(analysis),
             "processing": self._build_processing(analysis),
             "styling_bundle": self._build_styling_bundle(analysis),
-            "layout_bundle": self._build_layout_bundle(analysis)
+            "layout_bundle": self._build_layout_bundle(analysis, registry=registry)
         }
         
         return bundle
@@ -209,7 +215,11 @@ class BlueprintBuilder:
         
         return sheet_styling
     
-    def _build_layout_bundle(self, analysis: TemplateAnalysisResult) -> Dict[str, Any]:
+    def _build_layout_bundle(
+        self,
+        analysis: TemplateAnalysisResult,
+        registry: Optional[ColumnRegistry] = None,
+    ) -> Dict[str, Any]:
         """Build layout_bundle section, sourcing defaults from master_config.json."""
         layout = {
             "_comment": "Layout configuration - structure, data flow, content, and footer"
@@ -227,7 +237,7 @@ class BlueprintBuilder:
             self._default_mapping_keys = set()
         
         for sheet in analysis.sheets:
-            layout[sheet.name] = self._build_sheet_layout(sheet)
+            layout[sheet.name] = self._build_sheet_layout(sheet, registry=registry)
         
         return layout
     
@@ -259,11 +269,11 @@ class BlueprintBuilder:
             self.logger.error(f"Failed to load master config defaults: {e}")
             return None
     
-    def _build_sheet_layout(self, sheet: SheetAnalysis) -> Dict[str, Any]:
+    def _build_sheet_layout(self, sheet: SheetAnalysis, registry: Optional[ColumnRegistry] = None) -> Dict[str, Any]:
         """Build layout for a single sheet."""
         layout = {
             "_sections": ["structure", "data_flow", "static_payload", "footer", "summary"],
-            "structure": self._build_structure(sheet),
+            "structure": self._build_structure(sheet, registry=registry),
             "data_flow": self._build_data_flow(sheet),
             "static_payload": self._build_static_payload(sheet),
             "footer": self._build_footer(sheet),
@@ -278,13 +288,13 @@ class BlueprintBuilder:
             
         return layout
     
-    def _build_structure(self, sheet: SheetAnalysis) -> Dict[str, Any]:
+    def _build_structure(self, sheet: SheetAnalysis, registry: Optional[ColumnRegistry] = None) -> Dict[str, Any]:
         """Build structure section for a sheet."""
         columns = []
         
         # [Verification] Strict Mode: Ensure all IDs exist in Mapper Config
         # Delegated to BlueprintLogicValidator
-        BlueprintLogicValidator.verify_strict_mode(sheet)
+        BlueprintLogicValidator.verify_strict_mode(sheet, registry=registry)
         
         for col in sheet.columns:
             col_def = {

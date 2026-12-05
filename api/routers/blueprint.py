@@ -75,12 +75,12 @@ async def generate_config(request: GenerateRequest, db: Session = Depends(get_db
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/options")
-async def get_mapping_options():
+async def get_mapping_options(db: Session = Depends(get_db)):
     """
     Return list of valid system columns for mapping.
     Frontend uses this to populate the dropdown.
     """
-    return BlueprintService.get_mapping_options()
+    return BlueprintService.get_mapping_options(db)
 
 @router.get("/mappings")
 async def get_mappings(mapping_type: str = "header_text_mappings", db: Session = Depends(get_db)):

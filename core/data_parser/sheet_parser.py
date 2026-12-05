@@ -17,7 +17,6 @@ from core.utils.loop_profiler import loop_profiler, tick
 
 # Import config values, now including the new pattern-matching configs
 from .config import (
-    TARGET_HEADERS_MAP,
     HEADER_SEARCH_ROW_RANGE,
     HEADER_SEARCH_COL_RANGE,
     STOP_EXTRACTION_ON_EMPTY_COLUMN,
@@ -29,7 +28,8 @@ from .config import (
     EXPECTED_HEADER_PATTERNS,
     HEADERLESS_COLUMN_PATTERNS,
     EXPECTED_HEADER_VALUES,
-    ensure_mappings_loaded,
+    build_target_headers_map,
+    load_target_headers_map,
 )
 
 logger = logging.getLogger(__name__)
@@ -39,13 +39,10 @@ _UNIT_PRICE_KEYWORDS = ("PRICE", "RATE", "单价")
 _AMOUNT_KEYWORDS = ("AMOUNT", "VALUE", "TOTAL", "金额", "总价")
 
 
-# --- Reverse alias lookup (populated lazily on first use) ---
-# Maps UPPERCASED alias text → list of canonical names it could match.
-# This replaces the O(N×M) per-cell scan with O(1) dict lookup.
-def _build_alias_lookup() -> Dict[str, List[str]]:
-    """Build {ALIAS_UPPER: [canonical_name, ...]} from TARGET_HEADERS_MAP."""
+def build_alias_lookup(target_headers_map: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """Build {ALIAS_UPPER: [canonical_name, ...]} from a target headers map."""
     lookup: Dict[str, List[str]] = {}
-    for canonical, aliases in TARGET_HEADERS_MAP.items():
+    for canonical, aliases in target_headers_map.items():
         for alias in aliases:
             key = str(alias).upper()
             if key not in lookup:
@@ -54,21 +51,14 @@ def _build_alias_lookup() -> Dict[str, List[str]]:
     return lookup
 
 
-_ALIAS_REVERSE_LOOKUP: Dict[str, List[str]] = {}
-
-
-def refresh_alias_lookup() -> None:
-    """Rebuild and reassign _ALIAS_REVERSE_LOOKUP from updated TARGET_HEADERS_MAP."""
-    global _ALIAS_REVERSE_LOOKUP
-    _ALIAS_REVERSE_LOOKUP = _build_alias_lookup()
-
-
-def get_alias_lookup() -> Dict[str, List[str]]:
-    """Return the reverse alias lookup dict, loading mappings lazily on first use."""
-    if not _ALIAS_REVERSE_LOOKUP:
-        ensure_mappings_loaded()
-        refresh_alias_lookup()
-    return _ALIAS_REVERSE_LOOKUP
+def get_alias_lookup(mapping_config: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    """Build reverse alias lookup fresh from mapping_config or the DB mapping cache."""
+    target_map = (
+        build_target_headers_map(mapping_config)
+        if mapping_config is not None
+        else load_target_headers_map()
+    )
+    return build_alias_lookup(target_map)
 
 
 # --- NEW: Helper functions for smart validation ---
@@ -216,9 +206,10 @@ def _score_row_candidates(
     sheet: Worksheet,
     row_num: int,
     parser_mode: str = "standard",
+    alias_lookup: Optional[Dict[str, List[str]]] = None,
 ) -> Tuple[Dict[int, List[Dict[str, Any]]], set[int]]:
     """Scan all columns in row_num and score candidate canonical mappings."""
-    alias_lookup = get_alias_lookup()
+    active_alias_lookup = alias_lookup if alias_lookup is not None else get_alias_lookup()
     all_column_candidates: Dict[int, List[Dict[str, Any]]] = {}
     header_text_columns: set[int] = set()
 
@@ -230,7 +221,7 @@ def _score_row_candidates(
         col_scores: List[Dict[str, Any]] = []
 
         if header_value:
-            candidate_canonicals = alias_lookup.get(header_value, [])
+            candidate_canonicals = active_alias_lookup.get(header_value, [])
             tick("_process_row", sub="alias_lookups")
             for canonical_name in candidate_canonicals:
                 score = _score_cell(canonical_name, data_value, row_num, col_num, parser_mode=parser_mode)
@@ -260,9 +251,10 @@ def _score_row_candidates(
 def _assign_price_and_amount_columns(
     sheet: Worksheet,
     row_num: int,
+    alias_lookup: Optional[Dict[str, List[str]]] = None,
 ) -> Tuple[Optional[int], Optional[int]]:
     """Identify a unique adjacent or near-adjacent (col_unit_price, col_amount) pair."""
-    alias_lookup = get_alias_lookup()
+    active_alias_lookup = alias_lookup if alias_lookup is not None else get_alias_lookup()
     unit_col: Optional[int] = None
     amt_col: Optional[int] = None
 
@@ -281,8 +273,8 @@ def _assign_price_and_amount_columns(
             if not (h1 and h2 and _is_numeric(d1) and _is_numeric(d2)):
                 continue
 
-            c1_is_unit = any(kw in h1 for kw in _UNIT_PRICE_KEYWORDS) or "col_unit_price" in alias_lookup.get(h1, []) or h1 == "USD"
-            c2_is_amt = any(kw in h2 for kw in _AMOUNT_KEYWORDS) or "col_amount" in alias_lookup.get(h2, []) or h2 == "USD"
+            c1_is_unit = any(kw in h1 for kw in _UNIT_PRICE_KEYWORDS) or "col_unit_price" in active_alias_lookup.get(h1, []) or h1 == "USD"
+            c2_is_amt = any(kw in h2 for kw in _AMOUNT_KEYWORDS) or "col_amount" in active_alias_lookup.get(h2, []) or h2 == "USD"
 
             if not (c1_is_unit and c2_is_amt):
                 continue
@@ -352,7 +344,12 @@ def _assign_greedy_columns(
 
 
 @loop_profiler.watch("_process_row")
-def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") -> Tuple[Dict[str, str], int, int]:
+def _process_row(
+    sheet: Worksheet,
+    row_num: int,
+    parser_mode: str = "standard",
+    alias_lookup: Optional[Dict[str, List[str]]] = None,
+) -> Tuple[Dict[str, str], int, int]:
     """
     Process a single row: scan all columns, score candidates, resolve ties.
     
@@ -361,13 +358,23 @@ def _process_row(sheet: Worksheet, row_num: int, parser_mode: str = "standard") 
         column_mapping: {canonical_name: column_letter, ...}
         header_text_match_count: number of columns matched via actual header text (not data-pattern-only)
     """
-    all_column_candidates, header_text_columns = _score_row_candidates(sheet, row_num, parser_mode=parser_mode)
+    active_alias_lookup = alias_lookup if alias_lookup is not None else get_alias_lookup()
+    all_column_candidates, header_text_columns = _score_row_candidates(
+        sheet,
+        row_num,
+        parser_mode=parser_mode,
+        alias_lookup=active_alias_lookup,
+    )
 
     potential_mapping: Dict[str, str] = {}
     current_row_score = 0
     processed_canonicals: set[str] = set()
 
-    unit_col, amt_col = _assign_price_and_amount_columns(sheet, row_num)
+    unit_col, amt_col = _assign_price_and_amount_columns(
+        sheet,
+        row_num,
+        alias_lookup=active_alias_lookup,
+    )
     if unit_col is not None and amt_col is not None:
         potential_mapping['col_unit_price'] = get_column_letter(unit_col)
         potential_mapping['col_amount'] = get_column_letter(amt_col)
@@ -404,13 +411,19 @@ def find_and_map_smart_headers(sheet: Worksheet, parser_mode: str = "standard") 
     """
     best_result: Optional[Tuple[int, Dict[str, str]]] = None
     highest_row_score = 0
+    alias_lookup = get_alias_lookup()
 
     for row_num in range(HEADER_SEARCH_ROW_RANGE[0], HEADER_SEARCH_ROW_RANGE[1] + 1):
         if row_num + 1 > sheet.max_row:
             continue
 
         tick("find_and_map_smart_headers", sub="rows_scanned")
-        potential_mapping, current_row_score, _ = _process_row(sheet, row_num, parser_mode=parser_mode)
+        potential_mapping, current_row_score, _ = _process_row(
+            sheet,
+            row_num,
+            parser_mode=parser_mode,
+            alias_lookup=alias_lookup,
+        )
 
         if len(potential_mapping) >= 3 and current_row_score > highest_row_score:
             highest_row_score = current_row_score
@@ -421,7 +434,7 @@ def find_and_map_smart_headers(sheet: Worksheet, parser_mode: str = "standard") 
         
         # --- VALIDATE DUPLICATE COL_AMOUNT ---
         from .validation.presence import validate_no_duplicate_amount_columns
-        validate_no_duplicate_amount_columns(sheet, best_result[0], best_result[1])
+        validate_no_duplicate_amount_columns(sheet, best_result[0], best_result[1], alias_lookup=alias_lookup)
         
         return best_result
 
@@ -700,13 +713,19 @@ def find_all_header_rows(
         f"in rows {start_row}-{max_row_to_search}"
     )
 
+    alias_lookup = get_alias_lookup()
     found_rows: set[int] = set()
     for r_idx in range(start_row, max_row_to_search + 1):
         if r_idx + 1 > sheet.max_row:
             continue
         tick("find_all_header_rows", sub="rows_scanned")
         # Reuse the smart logic that checks for multiple mapped columns
-        potential_mapping, score, header_text_matches = _process_row(sheet, r_idx, parser_mode=parser_mode)
+        potential_mapping, score, header_text_matches = _process_row(
+            sheet,
+            r_idx,
+            parser_mode=parser_mode,
+            alias_lookup=alias_lookup,
+        )
         
         # A valid header row must have:
         # - At least 3 recognizable column mappings
@@ -715,7 +734,7 @@ def find_all_header_rows(
         #   This prevents data rows (with pallet IDs, CBM patterns, etc.) from being
         #   falsely detected as header rows.
         if len(potential_mapping) >= 3 and score >= 15 and header_text_matches >= 2:
-            validate_no_duplicate_amount_columns(sheet, r_idx, potential_mapping)
+            validate_no_duplicate_amount_columns(sheet, r_idx, potential_mapping, alias_lookup=alias_lookup)
             found_rows.add(r_idx)
     
     if not found_rows:

@@ -1,5 +1,7 @@
 import logging
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
+
+from ..column_registry import ColumnRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -119,14 +121,13 @@ class BlueprintLogicValidator:
     _validate_col = staticmethod(_validate_col)
 
     @staticmethod
-    def verify_strict_mode(sheet_analysis) -> None:
+    def verify_strict_mode(sheet_analysis, registry: Optional[ColumnRegistry] = None) -> None:
         """
-        Enforce Strict Mode: All column IDs must exist in ColumnRegistry.COLUMNS.
+        Enforce Strict Mode: All column IDs must exist in ColumnRegistry.columns.
         Raises ValueError if invalid/unknown ID is found.
         """
-        from ..column_registry import ColumnRegistry
-
-        allowed_ids = set(ColumnRegistry.COLUMNS.keys())
+        active_registry = ColumnRegistry.resolve(registry=registry)
+        allowed_ids = set(active_registry.columns.keys())
         
         for col in (sheet_analysis.columns or []):
             _validate_col(col.id, col.header, allowed_ids)

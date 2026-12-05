@@ -231,7 +231,6 @@ class BlueprintService:
 
                 if updated:
                     save_global_mapping_config(data, self.db)
-                    self.mapping_service.reload_dynamic_state(data)
 
             # 3. Retrieve any existing layout JSON configuration to preserve user custom changes
             existing_template_json = None
@@ -276,15 +275,16 @@ class BlueprintService:
             TempFileStorage.delete_file(file_path)
 
     @staticmethod
-    def get_mapping_options() -> List[Dict[str, str]]:
+    def get_mapping_options(db: Optional[Session] = None) -> List[Dict[str, str]]:
         """
         Return list of valid system columns for mapping.
         """
         from core.blueprint_generator.column_registry import ColumnRegistry
-        
+
+        registry = ColumnRegistry.from_db(db)
         options = []
         # Sort by ID
-        sorted_cols = sorted(ColumnRegistry.COLUMNS.values(), key=lambda c: c.id)
+        sorted_cols = sorted(registry.columns.values(), key=lambda c: c.id)
         
         for col in sorted_cols:
             options.append({
@@ -403,6 +403,7 @@ class BlueprintService:
 
         # Inject column mappings so the frontend knows exactly which column is mapped to which system ID
         from core.blueprint_generator.column_registry import ColumnRegistry
+        registry = ColumnRegistry.from_db(self.db)
         column_mappings = {}
         for sheet_name, sheet_conf in layout_bundle.items():
             if not isinstance(sheet_conf, dict):
@@ -413,7 +414,7 @@ class BlueprintService:
                 if not isinstance(c, dict):
                     continue
                 col_id = c.get("id")
-                schema_col = ColumnRegistry.COLUMNS.get(col_id)
+                schema_col = registry.columns.get(col_id)
                 width = c.get("width") or (schema_col.width if schema_col else 15.0)
                 sheet_cols.append({
                     "id": col_id,

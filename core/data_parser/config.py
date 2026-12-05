@@ -1,6 +1,5 @@
 import logging
 import re
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from core.models.invoice_document import DEFAULT_CUSTOMER_DECIMALS
@@ -58,12 +57,17 @@ EXPECTED_HEADER_DATA_TYPES = {
     'col_date_recipt': ['string', 'numeric', 'date']
 }
 
-# --- Column Mapping Configuration ---
-# TARGET_HEADERS_MAP is populated lazily by ensure_mappings_loaded() / load_and_update_mappings()
-# from the global mapping configuration in the database.
-# Editable via the TemplateExtractor UI → "Manage Global Mappings".
-TARGET_HEADERS_MAP: Dict[str, List[str]] = {}
-_mappings_loaded: bool = False
+_DEFAULT_HEADER_KEYWORDS: Dict[str, tuple[str, ...]] = {
+    "col_desc": ("产品名称", "品名", "PRODUCT", "DESCRIPTION", "DESC"),
+    "col_item": ("ITEM NO.", "ITEM NO", "ITEM", "货号", "项目"),
+    "col_po": ("PO NO.", "PO NO", "PO", "采购单号", "订单号"),
+    "col_pallet_count": ("PALLET", "托数", "拖数", "件数", "PALLETS"),
+    "col_net": ("NW", "N.W.", "NET WEIGHT", "净重"),
+    "col_gross": ("GW", "G.W.", "GROSS WEIGHT", "毛重"),
+    "col_cbm": ("CBM", "体积", "M3"),
+    "col_unit_price": ("单价 USD", "单价", "UNIT PRICE", "PRICE"),
+    "col_amount": ("金额", "总价", "AMOUNT", "TOTAL AMOUNT"),
+}
 
 # --- Header Validation Configuration ---
 _PALLET_ID_PATTERN = r'^0[12]T\d{7,9}(-\d{2})?$'
@@ -142,82 +146,59 @@ DAF_INTER_CHUNK_SEPARATOR = "\n"  # Separator between groups (e.g., newline)
 # Example: If INPUT_EXCEL_FILE is "JF_Report_Q1.xlsx", it will match "JF".
 CUSTOM_AGGREGATION_WORKBOOK_PREFIXES = () # Renamed Variable
 
-# --- Dynamic Loading from JSON Config ---
-
-def ensure_mappings_loaded() -> None:
-    """Load header mappings from the database once on first use."""
-    if not _mappings_loaded:
-        load_and_update_mappings()
+def _append_unique(target_map: Dict[str, List[str]], col_id: str, alias: str) -> None:
+    aliases = target_map.setdefault(col_id, [])
+    if alias not in aliases:
+        aliases.append(alias)
 
 
-def load_and_update_mappings() -> None:
-    """
-    Loads header mappings from the database and updates the
-    TARGET_HEADERS_MAP dictionary in-place.
-    """
-    global _mappings_loaded
-    try:
-        from core.database.db_manager import get_global_mapping_config
-        data = get_global_mapping_config()
+def build_target_headers_map(mapping_config: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Build {col_id: [header_aliases...]} purely from a global mapping config dict."""
+    raw_htm = mapping_config.get("header_text_mappings", {})
+    if (
+        isinstance(raw_htm, dict)
+        and "mappings" in raw_htm
+        and isinstance(raw_htm["mappings"], dict)
+        and "col_id" not in raw_htm["mappings"]
+    ):
+        raise ValueError(
+            "Legacy nested 'mappings' in header_text_mappings. Fail fast: payload must be flat {header: col_id}."
+        )
 
-        # --- Source 1: header_text_mappings (explicit text → col_id) ---
-        raw_htm = data.get('header_text_mappings', {})
-        if isinstance(raw_htm, dict) and "mappings" in raw_htm and isinstance(raw_htm["mappings"], dict) and "col_id" not in raw_htm["mappings"]:
-            raise ValueError("Legacy nested 'mappings' in header_text_mappings. Fail fast: payload must be flat {header: col_id}.")
+    target_map: Dict[str, List[str]] = {}
 
-        TARGET_HEADERS_MAP.clear()
-        mappings = raw_htm if isinstance(raw_htm, dict) else {}
-        for header, canonical in mappings.items():
-            target_canonical = canonical.get("col_id") if isinstance(canonical, dict) else canonical
-            target_canonical = str(target_canonical).strip() if target_canonical is not None else ""
-            if target_canonical:
-                if target_canonical in TARGET_HEADERS_MAP:
-                    if header not in TARGET_HEADERS_MAP[target_canonical]:
-                        TARGET_HEADERS_MAP[target_canonical].append(header)
-                else:
-                    TARGET_HEADERS_MAP[target_canonical] = [header]
+    # Source 1: header_text_mappings (explicit text -> col_id)
+    mappings = raw_htm if isinstance(raw_htm, dict) else {}
+    for header, canonical in mappings.items():
+        target_canonical = canonical.get("col_id") if isinstance(canonical, dict) else canonical
+        target_canonical = str(target_canonical).strip() if target_canonical is not None else ""
+        if target_canonical:
+            _append_unique(target_map, target_canonical, header)
 
-        # --- Source 2: shipping_header_map (col_id → {keywords}) ---
-        # Reverse the keywords into TARGET_HEADERS_MAP entries.
-        col_defs = data.get('shipping_header_map', {})
+    # Source 2: shipping_header_map (col_id -> {keywords})
+    col_defs = mapping_config.get("shipping_header_map", {})
+    if isinstance(col_defs, dict):
         for col_id, props in col_defs.items():
             if not isinstance(props, dict):
                 continue
-            for keyword in props.get('keywords', []):
-                if col_id in TARGET_HEADERS_MAP:
-                    if keyword not in TARGET_HEADERS_MAP[col_id]:
-                        TARGET_HEADERS_MAP[col_id].append(keyword)
-                else:
-                    TARGET_HEADERS_MAP[col_id] = [keyword]
+            for keyword in props.get("keywords", []):
+                _append_unique(target_map, col_id, keyword)
 
-        # Ensure default keywords for Chinese & English headers are added if not present
-        default_keywords = {
-            'col_desc': ['产品名称', '品名', 'PRODUCT', 'DESCRIPTION', 'DESC'],
-            'col_item': ['ITEM NO.', 'ITEM NO', 'ITEM', '货号', '项目'],
-            'col_po': ['PO NO.', 'PO NO', 'PO', '采购单号', '订单号'],
-            'col_pallet_count': ['PALLET', '托数', '拖数', '件数', 'PALLETS'],
-            'col_net': ['NW', 'N.W.', 'NET WEIGHT', '净重'],
-            'col_gross': ['GW', 'G.W.', 'GROSS WEIGHT', '毛重'],
-            'col_cbm': ['CBM', '体积', 'M3'],
-            'col_unit_price': ['单价 USD', '单价', 'UNIT PRICE', 'PRICE'],
-            'col_amount': ['金额', '总价', 'AMOUNT', 'TOTAL AMOUNT'],
-        }
-        for col_id, kws in default_keywords.items():
-            if col_id not in TARGET_HEADERS_MAP:
-                TARGET_HEADERS_MAP[col_id] = []
-            for kw in kws:
-                if kw not in TARGET_HEADERS_MAP[col_id]:
-                    TARGET_HEADERS_MAP[col_id].append(kw)
+    # Source 3: baseline Chinese & English default header keywords
+    for col_id, keywords in _DEFAULT_HEADER_KEYWORDS.items():
+        target_map.setdefault(col_id, [])
+        for keyword in keywords:
+            _append_unique(target_map, col_id, keyword)
 
-        _mappings_loaded = True
+    return target_map
 
-        if "core.data_parser.sheet_parser" in sys.modules:
-            sys.modules["core.data_parser.sheet_parser"].refresh_alias_lookup()
-    except ValueError:
-        raise
-    except Exception as e:
-        logger.error(f"An unexpected error occurred while loading header mappings: {e}", exc_info=True)
-        raise
+
+def load_target_headers_map(db=None) -> Dict[str, List[str]]:
+    """Load global mapping config from database (via mapping_cache) and build header map."""
+    from core.database.db_manager import get_global_mapping_config
+
+    data = get_global_mapping_config(db)
+    return build_target_headers_map(data)
 
 
 def _extract_decimals_from_config(

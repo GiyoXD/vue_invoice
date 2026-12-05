@@ -27,10 +27,12 @@ class SheetScanner:
     def analyze_sheet(self, worksheet: Worksheet, sheet_name: str, 
                        mapping_config: Optional[Dict[str, Any]] = None,
                        skip_desc_scan: bool = False,
-                       skip_hs_scan: bool = False) -> Optional[SheetAnalysis]:
+                       skip_hs_scan: bool = False,
+                       registry: Optional[ColumnRegistry] = None) -> Optional[SheetAnalysis]:
         """Analyze a single worksheet using the 3-zone architecture."""
         try:
             self.logger.info(f"  Analyzing sheet: {sheet_name}")
+            active_registry = ColumnRegistry.resolve(mapping_config, registry)
             
             # Extract header text mappings from config
             header_mappings = None
@@ -39,7 +41,7 @@ class SheetScanner:
 
             # 1. Detect boundaries
             boundaries = self.boundary_detector.detect_boundaries(
-                worksheet, header_mappings, mapping_config, sheet_name
+                worksheet, header_mappings, mapping_config, sheet_name, registry=active_registry
             )
             if not boundaries:
                 self.logger.warning(f"    No header row found in {sheet_name}")
@@ -47,11 +49,11 @@ class SheetScanner:
             
             # 2. Scan table zone (Zone 2)
             table_layout = self.table_scanner.scan_table(
-                worksheet, boundaries, mapping_config, skip_desc_scan, skip_hs_scan, sheet_name
+                worksheet, boundaries, mapping_config, skip_desc_scan, skip_hs_scan, sheet_name, registry=active_registry
             )
             
             # 3. Classify data source type
-            data_source = self._determine_data_source(sheet_name, mapping_config)
+            data_source = self._determine_data_source(sheet_name, mapping_config, active_registry)
             
             # 4. Scan static zones (Zone 1 & 3)
             static_layout = self.static_zone_scanner.scan_static_content(
@@ -110,11 +112,13 @@ class SheetScanner:
         return sheet_analysis
 
     def _determine_data_source(self, sheet_name: str, 
-                               mapping_config: Optional[Dict[str, Any]] = None) -> str:
+                               mapping_config: Optional[Dict[str, Any]] = None,
+                               registry: Optional[ColumnRegistry] = None) -> str:
         """
         Determine if this sheet is 'aggregation' (single table) 
         or 'processed_tables_multi' (repeating tables).
         """
+        active_registry = ColumnRegistry.resolve(mapping_config, registry)
         normalized_name = sheet_name.lower().strip()
         
         if mapping_config:
@@ -132,11 +136,11 @@ class SheetScanner:
         
         # 1. Exact match check against ColumnRegistry definitions
         for variant in variants_to_check:
-            if variant in ColumnRegistry.AGGREGATION_SHEETS:
+            if variant in active_registry.aggregation_sheets:
                 if variant.replace(' ', '_') == "summary_packing_list":
                     return "summary_packing_list"
                 return "aggregation"
-            elif variant in ColumnRegistry.PROCESSED_TABLES_SHEETS:
+            elif variant in active_registry.processed_tables_sheets:
                 return "processed_tables_multi"
             
         return "aggregation" # default   
