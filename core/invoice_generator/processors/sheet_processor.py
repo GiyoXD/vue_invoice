@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from core.invoice_generator.builders.image_injector import ImageInjector
+from core.invoice_generator.builders.image_injector import ImageInjector, STAMP_ANCHOR_PATTERN
 from core.invoice_generator.builders.summary import SummaryBuilder
 from core.invoice_generator.builders.table import TableBuilder, TableFooterBuilder
 from core.invoice_generator.builders.table.builder import TableBuilderConfig
@@ -259,7 +259,10 @@ class SheetProcessor:
 
         max_row, col_let = self.layout_state.get_last_cell()
         injector = ImageInjector(worksheet=self.output_worksheet)
-        injector.inject_images(anchor_cell=f"{col_let}{max_row}")
+        injector.inject_images(
+            anchor_cell=f"{col_let}{max_row}",
+            anchor_pattern=STAMP_ANCHOR_PATTERN,
+        )
 
         return current_row
 
