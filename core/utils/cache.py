@@ -16,13 +16,13 @@ class InMemoryCache:
         with self._lock:
             now = time.time()
             if self._data is not None and (now - self._timestamp) < self.ttl:
-                return self._data
+                return copy.deepcopy(self._data)
             return None
 
     def set(self, data: Any) -> None:
         """Store data and record timestamp."""
         with self._lock:
-            self._data = data
+            self._data = copy.deepcopy(data)
             self._timestamp = time.time()
 
     def invalidate(self) -> None:
