@@ -326,7 +326,15 @@ def test_api_generate_repeated_price_adjustment_does_not_stack(
     client, tmp_path, mocker, golden_invoice, sample_shipping_list_path
 ):
     from core.invoice_generator.loaders import BlueprintLoader
+    from core.system_config import sys_config
     import api.routers.generate as generate_router
+
+    mocker.patch.object(
+        type(sys_config),
+        "processed_dir",
+        new_callable=mocker.PropertyMock,
+        return_value=tmp_path,
+    )
 
     # 1. Write golden_invoice to tmp_path / "test_adj.json"
     test_adj_path = tmp_path / "test_adj.json"
@@ -392,7 +400,15 @@ def test_api_generate_with_structured_targets(
     client, tmp_path, mocker, golden_invoice, sample_shipping_list_path
 ):
     from core.invoice_generator.loaders import BlueprintLoader
+    from core.system_config import sys_config
     import api.routers.generate as generate_router
+
+    mocker.patch.object(
+        type(sys_config),
+        "processed_dir",
+        new_callable=mocker.PropertyMock,
+        return_value=tmp_path,
+    )
 
     test_json_path = tmp_path / "test_structured.json"
     test_json_path.write_text(golden_invoice.model_dump_json(by_alias=True, indent=4), encoding="utf-8")
@@ -415,6 +431,83 @@ def test_api_generate_with_structured_targets(
     res = client.post("/api/generate", json=payload)
     assert res.status_code == 200
     mock_generate.assert_called_once()
+
+
+def test_api_generate_path_safety_and_validation(
+    client, tmp_path, mocker, golden_invoice
+):
+    from core.system_config import sys_config
+
+    processed_dir = tmp_path / "processed"
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir(parents=True, exist_ok=True)
+
+    mocker.patch.object(
+        type(sys_config),
+        "processed_dir",
+        new_callable=mocker.PropertyMock,
+        return_value=processed_dir,
+    )
+
+    outside_json = outside_dir / "secret.json"
+    original_outside_content = golden_invoice.model_dump_json(by_alias=True, indent=4)
+    outside_json.write_text(original_outside_content, encoding="utf-8")
+
+    base_payload = {
+        "identifier": "test_doc",
+        "invoice_no": "INV-001",
+        "invoice_date": "2026-09-03",
+    }
+
+    # 1. Absolute path outside processed_dir -> 400 and untouched
+    res_outside = client.post("/api/generate", json={**base_payload, "json_path": str(outside_json)})
+    assert res_outside.status_code == 400
+    assert outside_json.read_text(encoding="utf-8") == original_outside_content
+
+    # 2. Traversal escaping processed_dir -> 400 and untouched
+    traversal_path = f"{processed_dir}/../outside/secret.json"
+    res_traversal = client.post("/api/generate", json={**base_payload, "json_path": traversal_path})
+    assert res_traversal.status_code == 400
+    assert outside_json.read_text(encoding="utf-8") == original_outside_content
+
+    # 3. Non-.json file inside processed_dir -> 400
+    txt_file = processed_dir / "not_json.txt"
+    txt_file.write_text("hello", encoding="utf-8")
+    res_ext = client.post("/api/generate", json={**base_payload, "json_path": str(txt_file)})
+    assert res_ext.status_code == 400
+
+    # 4. Missing .json file inside processed_dir -> 404
+    res_missing = client.post(
+        "/api/generate",
+        json={**base_payload, "json_path": str(processed_dir / "missing.json")},
+    )
+    assert res_missing.status_code == 404
+
+    # 5. Malicious identifier -> 400
+    valid_json = processed_dir / "valid.json"
+    valid_json.write_text(original_outside_content, encoding="utf-8")
+    for bad_identifier in ("../evil", "sub/name", "sub\\name"):
+        res_bad_id = client.post(
+            "/api/generate",
+            json={
+                "identifier": bad_identifier,
+                "json_path": str(valid_json),
+                "invoice_no": "INV-001",
+                "invoice_date": "2026-09-03",
+            },
+        )
+        assert res_bad_id.status_code == 400
+
+    # 6. Corrupt JSON inside processed_dir -> 422 Load Parsed Data
+    corrupt_json = processed_dir / "corrupt.json"
+    corrupt_json.write_text("{truncated", encoding="utf-8")
+    res_corrupt = client.post(
+        "/api/generate",
+        json={**base_payload, "json_path": str(corrupt_json)},
+    )
+    assert res_corrupt.status_code == 422
+    assert res_corrupt.json()["step"] == "Load Parsed Data"
 
 
 @pytest.mark.parametrize("endpoint", ["/api/upload", "/api/process-existing"])
